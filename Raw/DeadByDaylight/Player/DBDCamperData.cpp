@@ -46,7 +46,7 @@ ECamperGuidedAction UDBDCamperData::GetCurrentGuidedAction() const
     return this->CurrentGuidedAction;
 }
 
-// starts at line ???
+// starts at line 31
 void UDBDCamperData::SetDamageState(ECamperDamageState e)
 {
     this->DamageState = e;

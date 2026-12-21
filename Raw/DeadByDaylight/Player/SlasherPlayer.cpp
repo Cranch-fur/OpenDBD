@@ -17,13 +17,13 @@ TArray<UItemAddon*> ASlasherPlayer::GetItemAddons() const
 ASlasherPlayer::ASlasherPlayer(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<USlasherMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
-    // Initialize aspect ratio threshold
-    this->_screenAspectRatio = 4.0f / 3.0f; // approx 4:3 (1086324736 is hex 40AABBA0 -> roughly 1.333)
-
-    // Initialize animation direction threshold
+    // Initialize animation direction constants and thresholds
+    this->kAnimDirectionInterpSpeed = 6.0f;
+    this->kAnimDirectionForwardThreshold = 91.0f;
     this->kAnimDirectionSideThreshold = 60.0f;
 
     // Initialize Tunable Values
+    this->DefaultSlasherPower = NAME_None;
     this->LoudNoiseDisplayTime = 5.0f;
     this->TerrorRadius = 3200.0f;
     this->CamperExposer = nullptr; // Nullptr assignment to class reference
@@ -31,8 +31,9 @@ ASlasherPlayer::ASlasherPlayer(const FObjectInitializer& ObjectInitializer)
     // Initialize Target Priority
     this->TargetPriorityFactor = FVector(0.75f, 0.75f, 1.0f);
 
-    // Initialize Cheat Flag
+    // Initialize Cheat Flags
     this->CheatChainsaw = false;
+    this->CheatAlwaysPounce = false;
 
     // Initialize Mechanic Flag
     this->TempUseRageMechanic = true;
@@ -47,11 +48,16 @@ ASlasherPlayer::ASlasherPlayer(const FObjectInitializer& ObjectInitializer)
     this->_guidedCamper = nullptr;
 
     this->_stalkTierWalkSpeedMultiplier = 1.0f;
+    this->_stealthStartTime = FDateTime(0);
     this->_stealthEnabled = true;
     this->_isCloaked = false;
+    this->_isInStalkMode = false;
     this->_isChainsawSprinting = false;
+    this->_isKilling = false;
     this->_allowedKillCount = 0;
+    this->_allowedKillAfterHookingCount = 0;
     this->_lungeType = EAttackType::VE_None;
+    this->_soundEventHandle.ID = 0;
 
     // Load Global Tunable DB
     this->GlobalTunableDB.Reset(FString(TEXT("/Game/Data/KillerTunableDB.KillerTunableDB")));
@@ -220,8 +226,18 @@ float ASlasherPlayer::GetAttackOpenTime(EAttackType attackType) const
     {
         if (attackType <= EAttackType::VE_Chainsaw)
         {
-            // Pounce or Ambush attack
-            openTime = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_POUNCE_OPEN_TIME);
+            // Pounce and Chainsaw attacks use the stalk tier-based open time
+            UStalkerComponent* stalkerComponent = Cast<UStalkerComponent>(this->GetFirstComponentByClass(UStalkerComponent::StaticClass()));
+
+            if (stalkerComponent != nullptr)
+            {
+                int currentTier = stalkerComponent->GetCurrentTier();
+                openTime = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_POUNCE_OPEN_TIME_STALK[currentTier]);
+            }
+            else
+            {
+                openTime = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_POUNCE_OPEN_TIME);
+            }
         }
         else if (attackType == EAttackType::VE_Blink)
         {
@@ -230,19 +246,16 @@ float ASlasherPlayer::GetAttackOpenTime(EAttackType attackType) const
         }
         else if (attackType == EAttackType::VE_Lunge)
         {
-            // Stalk attack
+            // Lunge attack also uses the stalk tier-based open time
             UStalkerComponent* stalkerComponent = Cast<UStalkerComponent>(this->GetFirstComponentByClass(UStalkerComponent::StaticClass()));
-            
+
             if (stalkerComponent != nullptr)
             {
-                // If a stalker component exists, get the open time based on the current stalk tier
                 int currentTier = stalkerComponent->GetCurrentTier();
-                // Array access based on stalk tier
                 openTime = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_POUNCE_OPEN_TIME_STALK[currentTier]);
             }
             else
             {
-                // Fallback to default pounce open time if no stalker component is found
                 openTime = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_POUNCE_OPEN_TIME);
             }
         }
@@ -408,13 +421,10 @@ float ASlasherPlayer::GetAttackObstructCooldownTime(EAttackType attackType) cons
         UPerkManager* perkManager = this->GetPerkManager();
 
         // Assuming 0x4F (79) is EGameplayModifierType::VE_ModifyChainsawCooldownObstruction and 4 is EGameplayModifierSource::VE_All
-        float additiveModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyChainsawCooldownObstruction, EGameplayModifierSource::VE_All);
-        
-        // Additive modifier acts as a percentage increase, so add 1.0f
-        float multiplier = additiveModifier + 1.0f;
+        float modifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyChainsawCooldownObstruction, EGameplayModifierSource::VE_All);
         float baseCooldown = this->GetNonPlayerSpecificTunableValue(TunableValues::SLASHER_ATTACK_CHAINSAW_OBSTRUCT_COOLDOWN_TIME);
-        
-        return baseCooldown * multiplier;
+
+        return baseCooldown * modifier;
     }
     else if (attackType == EAttackType::VE_Pounce || attackType == EAttackType::VE_Blink || attackType == EAttackType::VE_Lunge)
     {
@@ -644,24 +654,13 @@ void ASlasherPlayer::BeginPlay()
     Super::BeginPlay();
 
     // Setup GameState bindings if available
-    UWorld* world = this->GetWorld();
-    if (world != nullptr)
+    AGameState* gameState = this->GetWorld()->GameState;
+    if (gameState != nullptr)
     {
-        AGameState* gameState = world->GameState;
-        if (gameState != nullptr)
+        ADBDGameState* dbdGameState = Cast<ADBDGameState>(gameState);
+        if (IsValid(dbdGameState) == true && dbdGameState->IsActorBeingDestroyed() == false)
         {
-            ADBDGameState* dbdGameState = Cast<ADBDGameState>(gameState);
-            if (dbdGameState != nullptr)
-            {
-                // Ensure we are authoritative (ROLE_Authority == 3) or not simulated proxy before binding
-                if (this->Role != ROLE_SimulatedProxy)
-                {
-                    // Add dynamic delegate binding to OnSurvivorsLeftChanged event
-                    // Note: The specific macro or function for this binding in the custom engine version isn't standard, 
-                    // translating the intent of the delegate binding.
-                    dbdGameState->OnSurvivorsLeftChanged.AddDynamic(this, &ASlasherPlayer::OnSurvivorsLeftChanged);
-                }
-            }
+            dbdGameState->OnSurvivorsLeftChanged.AddDynamic(this, &ASlasherPlayer::OnSurvivorsLeftChanged);
         }
     }
 
@@ -938,31 +937,21 @@ void ASlasherPlayer::UpdateTerrorRadius()
     // Obtain the perk manager via the interface to evaluate modifiers
     UPerkManager* perkManager = this->GetPerkManager();
 
-    if (perkManager != nullptr)
+    if (perkManager->HasPerkFlag(EGameplayModifierFlag::VE_SuppressTerrorRadius, EGameplayModifierSource::VE_All) == true)
     {
-        // Check if there is a perk flag suppressing the terror radius (Enum flag 0x42 / 66)
-        if (perkManager->HasPerkFlag(EGameplayModifierFlag::VE_SuppressTerrorRadius, EGameplayModifierSource::VE_All) == true)
-        {
-            this->_terrorRadius = 0.0f;
-            return;
-        }
-
-        // Get additive modifier for terror radius (Enum modifier 0x1C / 28)
-        float additiveModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseTerrorRadiusAdditive, EGameplayModifierSource::VE_All);
-        float modifiedBaseRadius = this->_baseTerrorRadius + additiveModifier;
-
-        // Get multiplicative modifier for terror radius (Enum modifier 0x1D / 29)
-        // Add 1.0f because multiplicative modifiers from perks are typically delta multipliers (e.g., +0.2 for 20% increase)
-        float multiplicativeModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseTerrorRadiusMultiplicative, EGameplayModifierSource::VE_All) + 1.0f;
-
-        // Apply modifiers and the stealth ratio to determine the final terror radius
-        this->_terrorRadius = (modifiedBaseRadius * multiplicativeModifier) * this->_slasherStealthRatio;
+        this->_terrorRadius = 0.0f;
+        return;
     }
-    else
-    {
-        // If no perk manager exists, the radius is purely driven by base stats and stealth ratio
-        this->_terrorRadius = this->_baseTerrorRadius * this->_slasherStealthRatio;
-    }
+
+    // Get additive modifier for terror radius (Enum modifier 0x1C / 28)
+    float additiveModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseTerrorRadiusAdditive, EGameplayModifierSource::VE_All);
+    float modifiedBaseRadius = this->_baseTerrorRadius + additiveModifier;
+
+    // Get multiplicative modifier for terror radius (Enum modifier 0x1D / 29)
+    float multiplicativeModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseTerrorRadiusMultiplicative, EGameplayModifierSource::VE_All) + 1.0f;
+
+    // Apply modifiers and the stealth ratio to determine the final terror radius
+    this->_terrorRadius = (modifiedBaseRadius * multiplicativeModifier) * this->_slasherStealthRatio;
 }
 
 // starts at line 623
@@ -1271,7 +1260,7 @@ void ASlasherPlayer::TriggerChaseStart(ACamperPlayer* camper)
             if (camper->IsDead() == false && camper->IsCrawling() == false && camper->IsImmobilized() == false)
             {
                 // Stop the post-chase cooldown timer as a new chase has begun
-                UDBDUtilTimer::Stop(this->_postChaseTimer);
+                this->_postChaseTimer.Stop();
 
                 // Notify the camper and all clients that a chase has started
                 camper->TriggerChaseStart();
@@ -1341,8 +1330,7 @@ void ASlasherPlayer::TriggerChaseEnd(ACamperPlayer* camper, float chaseTime)
                 if (playerState != nullptr && playerState->IsPendingKill() == false)
                 {
                     // Fire the "Chase Per Second" score event based on the total chase time
-                    // Assuming 0x3D (61) corresponds to EDBDScoreTypes::DBDSlasherScore_ChasePerSecond
-                    playerState->FireScoreEvent(EDBDScoreTypes::DBDCamperScore_ChasePerSecond, chaseTime, true);
+                    playerState->FireScoreEvent(EDBDScoreTypes::DBDSlasherScore_ChasePerSecond, chaseTime, true);
                 }
             }
 
@@ -1352,13 +1340,22 @@ void ASlasherPlayer::TriggerChaseEnd(ACamperPlayer* camper, float chaseTime)
                 if (camperPlayerState != nullptr && camperPlayerState->IsPendingKill() == false)
                 {
                     // Fire the camper's "Chase Per Second" score event
-                    // Assuming 0x3F (63) corresponds to EDBDScoreTypes::DBDCamperScore_ChasePerSecond
-                    camperPlayerState->FireScoreEvent(EDBDScoreTypes::DBDCamperScore_ChaseSteal, chaseTime, true);
+                    camperPlayerState->FireScoreEvent(EDBDScoreTypes::DBDCamperScore_ChasePerSecond, chaseTime, true);
                 }
             }
 
             // Remove the camper from the active chase timers map
             this->_chaseTimers.Remove(camper);
+
+            // Award ChaseSteal to all other campers currently in chase
+            for (auto& It : this->_chaseTimers)
+            {
+                ACamperPlayer* otherCamper = Cast<ACamperPlayer>(It.Key);
+                if (otherCamper != nullptr && otherCamper != camper && IsValid(otherCamper) == true && otherCamper->IsActorBeingDestroyed() == false && otherCamper->IsValidImpl() == true)
+                {
+                    otherCamper->TryFireScoreEvent(EDBDScoreTypes::DBDCamperScore_ChaseSteal, 1.0f, true);
+                }
+            }
         }
 
         // Notify the camper that their chase has ended
@@ -1420,18 +1417,24 @@ bool ASlasherPlayer::CanChase()
 }
 
 // starts at line 880
-void ASlasherPlayer::OnChaseTargetFound(ACamperPlayer* pawn)
+void ASlasherPlayer::OnChaseTargetFound(APawn* pawn)
 {
     if (pawn == nullptr)
     {
         return;
     }
 
+    ACamperPlayer* camper = Cast<ACamperPlayer>(pawn);
+    if (camper == nullptr)
+    {
+        return;
+    }
+
     // Verify the camper is a valid object and hasn't been queued for destruction
-    if (pawn->IsPendingKill() == false && pawn->IsValidImpl() == true)
+    if (camper->IsPendingKill() == false && camper->IsValidImpl() == true)
     {
         // A chase can only start if the camper can be chased and they are running
-        if (pawn->CanBeChased() == true && pawn->IsRunning() == true)
+        if (camper->CanBeChased() == true && camper->IsRunning() == true)
         {
             // Calculate the distance between the Slasher and the Camper
             float distance = 0.0f;
@@ -1443,9 +1446,9 @@ void ASlasherPlayer::OnChaseTargetFound(ACamperPlayer* pawn)
             }
             
             FVector camperLocation = FVector::ZeroVector;
-            if (pawn->RootComponent != nullptr)
+            if (camper->RootComponent != nullptr)
             {
-                camperLocation = pawn->RootComponent->GetComponentLocation();
+                camperLocation = camper->RootComponent->GetComponentLocation();
             }
 
             distance = FVector::Dist(slasherLocation, camperLocation);
@@ -1456,23 +1459,21 @@ void ASlasherPlayer::OnChaseTargetFound(ACamperPlayer* pawn)
                 // Verify the Slasher is currently in a state where they are allowed to initiate a chase
                 if (this->CanChase() == true)
                 {
-                    this->TriggerChaseStart(pawn);
+                    this->TriggerChaseStart(camper);
                 }
                 else if (this->IsCloaked() == true)
                 {
-                    // If the Slasher is cloaked, they cannot trigger a standard chase, but they can "stalk"
-                    
                     // Look for the camper in the stalk timers map
-                    FChaseTimer* stalkTimer = this->_stalkTimers.Find(pawn);
+                    FChaseTimer* stalkTimer = this->_stalkTimers.Find(camper);
 
                     if (stalkTimer == nullptr)
                     {
                         // Add a new entry for this camper into the stalk timers map if they aren't already tracked
-                        stalkTimer = &this->_stalkTimers.Add(pawn, FChaseTimer());
+                        stalkTimer = &this->_stalkTimers.Add(camper, FChaseTimer());
                     }
                     
                     // Update the tracked camper and reset the stalk timer using the chase sight cooldown
-                    stalkTimer->Camper = pawn;
+                    stalkTimer->Camper = camper;
                     stalkTimer->CooldownTimer.Reset(this->_chaseSightCooldown);
                 }
             }
@@ -1487,7 +1488,7 @@ void ASlasherPlayer::OnSoundTriggered(AActor* originator, FVector location, bool
     if (shouldTrack == true && this->GetDistanceTo(originator) < audibleRange)
     {
         // Check if the loud noise indicator component is valid and active
-        if (this->_loudNoiseIndicator != nullptr && this->_loudNoiseIndicator->IsValidLowLevel())
+        if (IsValid(this->_loudNoiseIndicator) == true)
         {
             // Add the tracked noise to the HUD indicator using the configured display time
             this->_loudNoiseIndicator->AddTrackedNoise(location, this->LoudNoiseDisplayTime);
@@ -1671,50 +1672,30 @@ void ASlasherPlayer::SetInteractingCamperBlueprint(ACamperPlayer* camper)
 // starts at line 989
 void ASlasherPlayer::SetGuidedCamper(ACamperPlayer* camper)
 {
-    // Step 1: Handle setting up ignore actors when picking up a camper
-    if (camper != nullptr)
+    bool newCamperValid = false;
+    if (camper != nullptr && IsValid(camper) == true && camper->IsActorBeingDestroyed() == false && camper->IsValidImpl() == true)
     {
-        // Check if the provided camper is valid and not pending kill
-        if (camper->IsPendingKill() == false && camper->IsValidImpl() == true)
-        {
-            // Note: The original logic skips to the audio setup here, but intuitively
-            // one would expect the killer to store their weapon when picking someone up.
-            // The assembly branches to the "equip item" section if 'camper' is null,
-            // but also seems to do it if the previously guided camper was valid.
-            // Let's adhere to the structure shown in the decompiler which first checks if the NEW camper is valid.
+        newCamperValid = true;
+    }
 
-            this->StoreItem();
-            this->MoveIgnoreActorAdd(camper);
-            camper->MoveIgnoreActorAdd(this);
-        }
+    if (newCamperValid == true)
+    {
+        this->StoreItem();
+        this->MoveIgnoreActorAdd(camper);
+        camper->MoveIgnoreActorAdd(this);
     }
     else
     {
-        // Step 2: Handle cleanup if the Slasher is dropping/hooking a camper
-        if (this->_guidedCamper != nullptr)
+        if (this->_guidedCamper != nullptr && IsValid(this->_guidedCamper) == true && this->_guidedCamper->IsActorBeingDestroyed() == false && this->_guidedCamper->IsValidImpl() == true)
         {
-            // Check if the previously guided camper is still valid
-            if (this->_guidedCamper->IsPendingKill() == false && this->_guidedCamper->IsValidImpl() == true)
-            {
-                // Re-equip the killer's weapon/power
-                this->EquipItem();
-                
-                // Remove the ignore actor rules so they collide again
-                this->MoveIgnoreActorRemove(this->_guidedCamper);
-                this->_guidedCamper->MoveIgnoreActorRemove(this);
-            }
+            this->EquipItem();
+            this->MoveIgnoreActorRemove(this->_guidedCamper);
+            this->_guidedCamper->MoveIgnoreActorRemove(this);
         }
     }
 
     // Step 3: Update Audio States
-    bool isValidCamper = false;
-    if (camper != nullptr && camper->IsPendingKill() == false && camper->IsValidImpl() == true)
-    {
-        isValidCamper = true;
-    }
-
-    // Determine the string state for Wwise
-    const TCHAR* switchState = isValidCamper ? TEXT("On") : TEXT("Off");
+    const TCHAR* switchState = newCamperValid ? TEXT("On") : TEXT("Off");
     const TCHAR* switchGroup = TEXT("AudioSwitchStatesKillerCarrying");
 
     // If the killer has a dedicated audio component, set the switch there
@@ -1835,7 +1816,7 @@ void ASlasherPlayer::Multicast_CamperHitAesthetic_Implementation(ACamperPlayer* 
 
         // 2. Perform a collision sweep to find the exact hit location for blood/FX
         FCollisionShape collisionShape;
-        collisionShape.SetBox(FVector(50.0f, 50.0f, 50.0f)); // HalfExtentX is set to 50.0
+        collisionShape.SetBox(FVector(50.0f, 10.0f, 5.0f));
 
         FVector cameraPos = FVector::ZeroVector;
         if (this->Mesh != nullptr)
@@ -2092,7 +2073,7 @@ void ASlasherPlayer::SetGuidedAction(ESlasherGuidedAction action)
     UDBDSlasherData* slasherData = Cast<UDBDSlasherData>(this->_playerData);
 
     // If the cast is successful and the data is valid, multicast the action change
-    if (slasherData != nullptr && slasherData->IsValidLowLevel() == true)
+    if (slasherData != nullptr && IsValid(slasherData) == true)
     {
         this->Multicast_SetGuidedAction(action);
     }
@@ -2157,7 +2138,7 @@ bool ASlasherPlayer::IsAllowedToKill(ACamperPlayer* camper) const
     if (this->_allowedKillAfterHookingCount > 0 && camper != nullptr)
     {
         // Verify the camper object is valid and not pending destruction
-        if (camper->IsPendingKill() == false && camper->IsValidImpl() == true)
+        if (camper->IsPendingKill() == false && camper->IsActorBeingDestroyed() == false && camper->IsValidImpl() == true)
         {
             // The camper must have been hooked at least once to be killed under this condition
             if (camper->GetHookedCount() > 0)
@@ -2173,6 +2154,11 @@ bool ASlasherPlayer::IsAllowedToKill(ACamperPlayer* camper) const
 
 // starts at line 1291
 ACamperPlayer* ASlasherPlayer::GetInteractingCamper() const
+{
+    return this->_guidedCamper;
+}
+
+ACamperPlayer* ASlasherPlayer::GetGuidedCamper() const
 {
     return this->_guidedCamper;
 }
@@ -2359,9 +2345,9 @@ bool ASlasherPlayer::DetectObstruction(UPhysicalMaterial*& physicalMaterialOut, 
 
         // Configure standard query parameters
         FCollisionQueryParams queryParams;
-        queryParams.bTraceComplex = false;
+        queryParams.bTraceComplex = true;
         queryParams.bReturnPhysicalMaterial = true; // Important: we need the physical material out
-        queryParams.bReturnFaceIndex = true;
+        queryParams.bReturnFaceIndex = false;
         queryParams.AddIgnoredActor(this);
 
         // Get the shape of the detection zone component
@@ -2390,14 +2376,8 @@ bool ASlasherPlayer::DetectObstruction(UPhysicalMaterial*& physicalMaterialOut, 
             extents = FVector(collisionShape.GetExtent());
         }
 
-        // Calculate sweep parameters based on a spring component attached to the slasher
-        // This suggests the detection zone is pushed forward or angled
-        UPhysicsSpringComponent* springComp = Cast<UPhysicsSpringComponent>(detectionZone);
-        FVector springDirection = FVector::ForwardVector; // Fallback
-        if (springComp != nullptr)
-        {
-            springDirection = springComp->GetSpringDirection();
-        }
+        // Calculate sweep parameters based on the detection zone's forward direction
+        FVector springDirection = detectionZone->GetForwardVector();
 
         FVector translation = detectionZone->GetComponentLocation();
         
@@ -2486,11 +2466,6 @@ void ASlasherPlayer::AuthorityFailInterruption(ADBDPlayer* interruptee)
 // starts at line 1470
 void ASlasherPlayer::AuthorityFlashlighted(ADBDPlayer* blinder)
 {
-    // Call the base class implementation first
-    // Note: The assembly calls a virtual function here which IDA misidentified as a struct serializer.
-    // Given the inheritance hierarchy, it is almost certainly Super::AuthorityFlashlighted.
-    Super::AuthorityFlashlighted(blinder);
-
     // Ensure this logic only runs on the server (Authority)
     if (this->Role != ROLE_Authority)
     {
@@ -2549,7 +2524,7 @@ void ASlasherPlayer::AuthorityFlashlighted(ADBDPlayer* blinder)
 // starts at line 1505
 void ASlasherPlayer::SetInParadise(bool inParadise)
 {
-    this->SetInParadise(inParadise);
+    Super::SetInParadise(inParadise);
 }
 
 // starts at line 1510
@@ -2624,8 +2599,8 @@ void ASlasherPlayer::OnSurvivorKilled(ACamperPlayer* playerToKill, bool consumeK
         }
 
         // Update local game analytics for the client playing the killer
-        UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-        if (gameInstance != nullptr && this->IsLocallyControlled() == true)
+        UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+        if (dbdGameInstance != nullptr && this->IsLocallyControlled() == true)
         {
             dbdGameInstance->_analyticsManager.GameplayKillerAnalytics.IncrementMurder();
         }
@@ -2828,6 +2803,11 @@ void ASlasherPlayer::DBD_SetAttackZones(EAttackZoneSet attackZoneSet)
 // starts at line 1641
 void ASlasherPlayer::Multicast_SetAttackDetectionZoneSet_Implementation(EAttackZoneSet attackZoneSet)
 {
+    if (GEngine != nullptr)
+    {
+        GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Orange, FString::Printf(TEXT("Switched to attack zone set %i"), static_cast<int32>(attackZoneSet)), true, FVector2D::UnitVector);
+    }
+
     // Forward the call to update the actual attack detection zone set for this instance
     this->SetAttackDetectionZoneSet(attackZoneSet);
 }
@@ -2841,6 +2821,12 @@ void ASlasherPlayer::DBD_DisplayAttackZones(bool display)
 // starts at line 1652
 void ASlasherPlayer::Multicast_DisplayAttackZones_Implementation(bool display)
 {
+    if (GEngine != nullptr)
+    {
+        FString message = display ? TEXT("Attack Zone Display Activated") : TEXT("Attack Zone Display Deactivated");
+        GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Orange, message, true, FVector2D::UnitVector);
+    }
+
     // Forward the call to update the actual attack zone display state for this instance
     this->DisplayAttackZones(display);
 }
@@ -2946,8 +2932,8 @@ float ASlasherPlayer::GetPercentMovementSpeed() const
     // Retrieve the maximum movement speed for the slasher
     float maxSpeed = this->GetMaximumMovementSpeed();
 
-    // If the slasher is incapacitated, return a fixed half-speed percentage
-    if (this->IsIncapacitated() == true)
+    // If the slasher is in paradise, return a fixed half-speed percentage
+    if (this->IsInParadise() == true)
     {
         return 0.5f;
     }
@@ -3064,7 +3050,7 @@ void ASlasherPlayer::SetInStalkMode(bool stalkMode, bool forced)
 // starts at line 1785
 bool ASlasherPlayer::WasRecentlyCloaked() const
 {
-    return this->_isCloaked || this->_recentlyCloakedTimer->IsDone() == false;
+    return this->_isCloaked || this->_recentlyCloakedTimer.IsDone() == false;
 }
 
 // starts at line 1790
@@ -3119,12 +3105,6 @@ void ASlasherPlayer::Authority_Blinded(EBlindType blindType, float coolDown, AAc
 
         // Attempt to cast the primary effector (the one who triggered the blind) to an ADBDPlayer
         ADBDPlayer* effectorPlayer = Cast<ADBDPlayer>(effector);
-
-        // If the effector wasn't an ADBDPlayer, clear the pointer
-        if (effectorPlayer == nullptr)
-        {
-            return;
-        }
 
         // Double-check authority before requesting the stun (redundant check present in assembly)
         if (this->Role == ROLE_Authority)
@@ -3594,9 +3574,8 @@ bool ASlasherPlayer::IsPerformingInteraction(FString interactionId) const
     if (currentInteraction != nullptr && IsValid(currentInteraction) == true)
     {
         // Compare the ID of the current interaction with the provided interactionId.
-        // The disassembly uses FGenericPlatformStricmp to compare the underlying TCHAR arrays.
-        // This is equivalent to checking if the two FStrings are equal.
-        return currentInteraction->InteractionID == interactionId;
+        // The disassembly uses FGenericPlatformStricmp, i.e. a case-insensitive comparison.
+        return currentInteraction->InteractionID.Equals(interactionId, ESearchCase::IgnoreCase);
     }
 
     // If no valid interaction is being performed, return false
@@ -3652,9 +3631,6 @@ void ASlasherPlayer::SetIsInBlinkCooldown(bool IsInBlinkCooldown)
 // starts at line 2063
 void ASlasherPlayer::CameraUpdated()
 {
-    // Call the base class implementation first
-    Super::CameraUpdated();
-
     // Array to hold the retrieved components
     TArray<UActorComponent*> components;
 
@@ -3736,7 +3712,7 @@ UCurveFloat* ASlasherPlayer::GetAttackCurve(EAttackType attackType, EAttackSubst
     UStalkerComponent* stalkerComponent = Cast<UStalkerComponent>(this->GetFirstComponentByClass(UStalkerComponent::StaticClass()));
 
     // Validate the component using the standard Unreal Engine macro
-    if (stalkerComponent != nullptr || IsValid(stalkerComponent) == false)
+    if (stalkerComponent == nullptr || IsValid(stalkerComponent) == false)
     {
         stalkerComponent = nullptr;
     }
@@ -3819,7 +3795,7 @@ ACamperPlayer* ASlasherPlayer::GetObsessionTarget() const
     ADBDGameState* dbdGameState = Cast<ADBDGameState>(world->GameState);
 
     // Check if the cast was unsuccessful
-    if (dbdGameState == nullptr || IsValid(dbdGameState) == false)
+    if (dbdGameState == nullptr || IsValid(dbdGameState) == false || dbdGameState->IsActorBeingDestroyed() == true)
     {
         return nullptr;
     }
@@ -3879,7 +3855,11 @@ void ASlasherPlayer::GetAnimTags(TArray<FName>& outTags) const
     {
         int32 currentTier = stalkerComponent->GetCurrentTier();
         
-        if (currentTier == 1)
+        if (currentTier == 0)
+        {
+            outTags.AddUnique(AnimMapping::ANIMTAG_TIER0);
+        }
+        else if (currentTier == 1)
         {
             outTags.AddUnique(AnimMapping::ANIMTAG_TIER1);
         }
@@ -3887,15 +3867,6 @@ void ASlasherPlayer::GetAnimTags(TArray<FName>& outTags) const
         {
             outTags.AddUnique(AnimMapping::ANIMTAG_TIER2);
         }
-        else
-        {
-            outTags.AddUnique(AnimMapping::ANIMTAG_TIER0);
-        }
-    }
-    else
-    {
-        // Default to Tier 0 if the slasher doesn't have a stalker component (e.g., not The Shape/Ghost Face)
-        outTags.AddUnique(AnimMapping::ANIMTAG_TIER0);
     }
 
     // 3. First Person View (FPV) Tag
@@ -4155,4 +4126,99 @@ void ASlasherPlayer::BroadcastOffensiveAction()
 {
     // Broadcast the multicast delegate to notify all bound listeners that an offensive action occurred
     this->OnOffensiveAction.Broadcast();
+}
+
+// Missing BlueprintNativeEvent / RPC validation implementations folded to trivial functions in the binary
+FVector ASlasherPlayer::GetPlayerDropOffPoint_Implementation() const
+{
+    return FVector::ZeroVector;
+}
+
+bool ASlasherPlayer::IsUncloaking_Implementation() const
+{
+    return false;
+}
+
+bool ASlasherPlayer::IsCloaking_Implementation() const
+{
+    return false;
+}
+
+bool ASlasherPlayer::CanGainRage_Implementation() const
+{
+    return true;
+}
+
+void ASlasherPlayer::UpdateRageTierEffect_Implementation(int32 previousTier, int32 currentTier)
+{
+}
+
+bool ASlasherPlayer::Multicast_SetLungeType_Validate(int lungeType)
+{
+    return true;
+}
+
+void ASlasherPlayer::Server_AllowKilling_Implementation(int numKills)
+{
+    this->Multicast_AllowKilling(numKills);
+}
+
+bool ASlasherPlayer::Multicast_AllowKilling_Validate(int numKills)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Server_AllowKilling_Validate(int numKills)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Multicast_AllowKillingAfterHooking_Validate(int numKills)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Server_AllowKillingAfterHooking_Validate(int numKills)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Server_SetLungeType_Validate(int lungeType)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Multicast_SetGuidedAction_Validate(ESlasherGuidedAction Action)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Server_SendAttackInput_Validate(bool pressed)
+{
+    return true;
+}
+
+bool ASlasherPlayer::Multicast_CamperHitAesthetic_Validate(ACamperPlayer* camper, bool causedKO)
+{
+    return true;
+}
+
+void ASlasherPlayer::OnKillerAbilityBeginActivate_Implementation(EKillerAbilities killerAbility)
+{
+}
+
+void ASlasherPlayer::OnKillerAbilityBeginDeactivate_Implementation(EKillerAbilities killerAbility, bool Forced)
+{
+}
+
+void ASlasherPlayer::OnKillerAbilityUpdateActivate_Implementation(EKillerAbilities killerAbility, float percent)
+{
+}
+
+void ASlasherPlayer::OnKillerAbilityEndActivate_Implementation(EKillerAbilities killerAbility)
+{
+}
+
+void ASlasherPlayer::OnKillerAbilityEndDeactivate_Implementation(EKillerAbilities killerAbility, bool Forced)
+{
 }

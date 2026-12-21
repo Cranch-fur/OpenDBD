@@ -4,30 +4,24 @@ void FDBDAnalogCursor::CenterCursor()
     UGameViewportClient* GameViewport = GEngine->GameViewport;
 
     // Verify the GameViewport pointer is valid
-    if (GameViewport != nullptr)
+    if (IsValid(GameViewport) == true)
     {
-        // Check if the UObject is valid and not marked as unreachable/pending kill
-        // The disassembly explicitly checks GUObjectArray and object flags, 
-        // which is the inline expansion of the standard IsValid() check.
-        if (IsValid(GameViewport) == true)
+        FViewport* Viewport = GameViewport->Viewport;
+
+        // Ensure the underlying FViewport is instantiated
+        if (Viewport != nullptr)
         {
-            FViewport* Viewport = GameViewport->Viewport;
+            // Get the size of the viewport
+            // VTable offset 0x10 corresponds to FViewport::GetSizeXY()
+            FIntPoint ViewportSize = Viewport->GetSizeXY();
 
-            // Ensure the underlying FViewport is instantiated
-            if (Viewport != nullptr)
-            {
-                // Get the size of the viewport
-                // VTable offset 0x10 corresponds to FViewport::GetSizeXY()
-                FIntPoint ViewportSize = Viewport->GetSizeXY();
+            // Calculate the exact center of the screen
+            int32 CenterX = (int32)(ViewportSize.X * 0.5f);
+            int32 CenterY = (int32)(ViewportSize.Y * 0.5f);
 
-                // Calculate the exact center of the screen
-                int32 CenterX = (int32)(ViewportSize.X * 0.5f);
-                int32 CenterY = (int32)(ViewportSize.Y * 0.5f);
-
-                // Set the mouse cursor to the calculated center coordinates
-                // VTable offset 0xd8 corresponds to FViewport::SetMouse()
-                GEngine->GameViewport->Viewport->SetMouse(CenterX, CenterY);
-            }
+            // Set the mouse cursor to the calculated center coordinates
+            // VTable offset 0xd8 corresponds to FViewport::SetMouse()
+            GEngine->GameViewport->Viewport->SetMouse(CenterX, CenterY);
         }
     }
 
@@ -41,15 +35,7 @@ void FDBDAnalogCursor::CenterCursor()
 bool FDBDAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
     // Determine if the input originates from a gamepad by checking the KeyCode.
-    // Explicitly checking against 0 without using the '!' operator.
-    if (InAnalogInputEvent.KeyCode == 0) /* UNDEFINED ELEMENT */
-    {
-        this->IsUsingGamePad = true;
-    }
-    else
-    {
-        this->IsUsingGamePad = false;
-    }
+    this->IsUsingGamePad = (InAnalogInputEvent.KeyCode == 0);
 
     // Update the internal state or position of the cursor
     this->UpdateCursor();
@@ -64,15 +50,7 @@ bool FDBDAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const
 bool FDBDAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
     // Determine if the input originates from a gamepad by checking the raw KeyCode.
-    // Explicitly checking for equality with 0 instead of using the '!' operator.
-    if (InKeyEvent.KeyCode == 0) /* UNDEFINED ELEMENT */
-    {
-        this->IsUsingGamePad = true;
-    }
-    else
-    {
-        this->IsUsingGamePad = false;
-    }
+    this->IsUsingGamePad = (InKeyEvent.KeyCode == 0);
 
     // Refresh the internal state and/or position of the cursor
     this->UpdateCursor();
@@ -87,28 +65,13 @@ bool FDBDAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKe
 bool FDBDAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
     // Determine if the input originates from a gamepad by checking the raw KeyCode.
-    // Explicitly checking for equality with 0 instead of using the '!' operator.
-    if (InKeyEvent.KeyCode == 0) /* UNDEFINED ELEMENT */
-    {
-        this->IsUsingGamePad = true;
-    }
-    else
-    {
-        this->IsUsingGamePad = false;
-    }
+    this->IsUsingGamePad = (InKeyEvent.KeyCode == 0);
 
     // Refresh the internal state and/or position of the cursor
     this->UpdateCursor();
 
-    // Cache the properties of the incoming key event into the internal _lastKeyEvent struct.
-    // The compiler generated a member-wise copy operation here.
-    this->_lastKeyEvent.ModifierKeys = InKeyEvent.ModifierKeys;
-    this->_lastKeyEvent.UserIndex = InKeyEvent.UserIndex;
-    this->_lastKeyEvent.bIsRepeat = InKeyEvent.bIsRepeat;
-    this->_lastKeyEvent.EventPath = InKeyEvent.EventPath;
-    this->_lastKeyEvent.Key = InKeyEvent.Key;
-    this->_lastKeyEvent.CharacterCode = InKeyEvent.CharacterCode;
-    this->_lastKeyEvent.KeyCode = InKeyEvent.KeyCode; /* UNDEFINED ELEMENT */
+    // Cache the incoming key event into the internal _lastKeyEvent struct.
+    this->_lastKeyEvent = InKeyEvent;
 
     // Pass the input event down to the base Unreal Engine analog cursor class to retain standard functionality
     return FAnalogCursor::HandleKeyUpEvent(SlateApp, InKeyEvent);
@@ -163,32 +126,32 @@ void FDBDAnalogCursor::MoveCursorBy(int32 moveByX, int32 moveByY)
     // Retrieve the GameViewport from the global GEngine pointer
     UGameViewportClient* GameViewport = GEngine->GameViewport;
 
-    // Verify the GameViewport pointer is valid without using the '!' operator
-    if (GameViewport != nullptr)
+    // Verify the GameViewport pointer is valid
+    if (IsValid(GameViewport) == false)
     {
-        // Check if the UObject is valid and not marked as unreachable/pending kill
-        if (IsValid(GameViewport) == true)
-        {
-            FViewport* Viewport = GameViewport->Viewport;
-
-            // Ensure the underlying FViewport is instantiated
-            if (Viewport != nullptr)
-            {
-                // Calculate the new X position by adding the requested delta to the current X
-                // VTable offset 0xb0 corresponds to FViewport::GetMouseX()
-                int32 newMouseX = moveByX + Viewport->GetMouseX();
-
-                // Calculate the new Y position by adding the requested delta to the current Y
-                // The compiler redundantly fetches the Viewport from GEngine here
-                // VTable offset 0xb8 corresponds to FViewport::GetMouseY()
-                int32 newMouseY = moveByY + GEngine->GameViewport->Viewport->GetMouseY();
-
-                // Apply the newly calculated mouse coordinates
-                // VTable offset 0xd8 corresponds to FViewport::SetMouse()
-                GEngine->GameViewport->Viewport->SetMouse(newMouseX, newMouseY);
-            }
-        }
+        return;
     }
+
+    FViewport* Viewport = GameViewport->Viewport;
+
+    // Ensure the underlying FViewport is instantiated
+    if (Viewport == nullptr)
+    {
+        return;
+    }
+
+    // Calculate the new X position by adding the requested delta to the current X
+    // VTable offset 0xb0 corresponds to FViewport::GetMouseX()
+    int32 newMouseX = moveByX + Viewport->GetMouseX();
+
+    // Calculate the new Y position by adding the requested delta to the current Y
+    // The compiler redundantly fetches the Viewport from GEngine here
+    // VTable offset 0xb8 corresponds to FViewport::GetMouseY()
+    int32 newMouseY = moveByY + GEngine->GameViewport->Viewport->GetMouseY();
+
+    // Apply the newly calculated mouse coordinates
+    // VTable offset 0xd8 corresponds to FViewport::SetMouse()
+    GEngine->GameViewport->Viewport->SetMouse(newMouseX, newMouseY);
 }
 
 
@@ -216,6 +179,15 @@ void FDBDAnalogCursor::SetCursorStickySpeed(float stickySpeed)
 
 
 
+void FDBDAnalogCursor::SetGameInstance(UDBDGameInstance* gameInstance)
+{
+    // Store the game instance used to access the local player controller and root movie.
+    this->_gameInstance = gameInstance;
+}
+
+
+
+
 void FDBDAnalogCursor::SetStickines(uint8_t isSticky)
 {
     // Assign the incoming stickiness value to the class member variable.
@@ -230,15 +202,11 @@ void FDBDAnalogCursor::SetStickines(uint8_t isSticky)
 
 
 
-void FDBDAnalogCursor::Tick(float DeltaTime, FSlateApplication* SlateApp, TSharedRef<ICursor, 0> Cursor)
+void FDBDAnalogCursor::Tick(float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor, 0> Cursor)
 {
-    // Create a local shared reference. In disassembly, this involves 
-    // manually incrementing the reference count of the SharedReferenceCount.ReferenceController.
-    TSharedRef<ICursor, 0> LocalCursor = Cursor;
-
     // Call the base class Tick implementation.
     // FAnalogCursor is the parent class of FDBDAnalogCursor.
-    FAnalogCursor::Tick(DeltaTime, SlateApp, LocalCursor);
+    FAnalogCursor::Tick(DeltaTime, SlateApp, Cursor);
 
     // Clamp the CurrentOffset.X value between 0.0f and 1.0f.
     // Offset 0x10 based on disassembly [rbx+0x10].
@@ -263,11 +231,6 @@ void FDBDAnalogCursor::Tick(float DeltaTime, FSlateApplication* SlateApp, TShare
     {
         this->CurrentOffset.Y = 1.0f;
     }
-
-    // Note: The assembly from 14022e92c to the end represents the 
-    // destruction/cleanup of the shared reference (Decrementing counts, 
-    // calling DestroyObject and the destructor), which is handled 
-    // automatically by the C++ compiler for TSharedRef.
 }
 
 
@@ -275,51 +238,28 @@ void FDBDAnalogCursor::Tick(float DeltaTime, FSlateApplication* SlateApp, TShare
 
 void FDBDAnalogCursor::UpdateCursor()
 {
-    // Ensure the game instance is valid before proceeding.
-    if (this->_gameInstance == nullptr)
+    // Validate the game instance before proceeding.
+    if (IsValid(this->_gameInstance) == false)
     {
         return;
     }
 
-    // UE4 Internal: Verify the GameInstance object is not pending kill/garbage using GUObjectArray.
-    /* UNDEFINED ELEMENT */
-    int32_t GameInstanceIndex = this->_gameInstance->InternalIndex;
-    if (GameInstanceIndex >= GUObjectArray.ObjObjects.NumElements || (GUObjectArray.ObjObjects.Objects[GameInstanceIndex].Flags & 0x20000000) != 0)
+    // Retrieve and validate the local player controller.
+    APlayerController* playerController = this->_gameInstance->GetLocalPlayerController();
+    if (IsValid(playerController) == false || playerController->IsActorBeingDestroyed() == true || IsValid(playerController) == false)
     {
         return;
     }
 
-    // Retrieve the local player controller from the game instance.
-    APlayerController* PC = this->_gameInstance->GetLocalPlayerController();
-    if (PC == nullptr)
-    {
-        return;
-    }
-
-    // UE4 Internal: Verify the PlayerController object validity via InternalIndex.
-    /* UNDEFINED ELEMENT */
-    int32_t PCIndex = PC->InternalIndex;
-    if (PCIndex >= GUObjectArray.ObjObjects.NumElements || (GUObjectArray.ObjObjects.Objects[PCIndex].Flags & 0x20000000) != 0)
-    {
-        return;
-    }
-
-    // DeadByDaylight specific: Ensure the player controller is of the correct base class.
-    /* UNDEFINED ELEMENT */
-    UClass* StaticClass = ADBDPlayerControllerBase::GetPrivateStaticClass(L"/Script/DeadByDaylight");
-    if ((PC->ClassPrivate->ClassTreeIndex - StaticClass->ClassTreeIndex) > StaticClass->ClassTreeNumChildren)
-    {
-        return;
-    }
-
-    // Secondary validity check and bitfield check (offset 0x140 usually relates to Actor state/flags).
-    if (PC->bActorIsBeingDestroyed == false)
+    // Retrieve the DeadByDaylight-specific player controller and validate it.
+    ADBDPlayerControllerBase* dbdPlayerController = Cast<ADBDPlayerControllerBase>(this->_gameInstance->GetLocalPlayerController());
+    if (IsValid(dbdPlayerController) == false || dbdPlayerController->IsActorBeingDestroyed() == true || IsValid(dbdPlayerController) == false)
     {
         return;
     }
 
     // Default control mode is Mouse/Keyboard (0).
-    uint8_t NewControlMode = 0;
+    EControlMode NewControlMode = static_cast<EControlMode>(0);
 
     if (this->IsUsingGamePad == false)
     {
@@ -327,7 +267,7 @@ void FDBDAnalogCursor::UpdateCursor()
         this->SetMaxSpeed(this->_cursorDefaultSpeed);
 
         // 0xF (15) is likely a custom cursor type for DBD or standard 'None/Default'.
-        PC->CurrentMouseCursor = 0xF;
+        dbdPlayerController->CurrentMouseCursor = 0xF;
     }
     else
     {
@@ -339,7 +279,7 @@ void FDBDAnalogCursor::UpdateCursor()
         {
             float X = this->AnalogValues[0].X;
             float Y = this->AnalogValues[0].Y;
-            StickMagnitude = sqrtf((X * X) + (Y * Y));
+            StickMagnitude = FMath::Sqrt((X * X) + (Y * Y));
         }
 
         // If the cursor is "sticky" and input is below the ignore threshold, apply stickiness.
@@ -366,56 +306,26 @@ void FDBDAnalogCursor::UpdateCursor()
             {
                 StickyCursorType = 10;
             }
-            PC->CurrentMouseCursor = StickyCursorType;
+            dbdPlayerController->CurrentMouseCursor = StickyCursorType;
         }
         else
         {
             // Default gamepad speed when not sticky or moving fast.
             this->SetMaxSpeed(this->_cursorDefaultSpeed);
-            PC->CurrentMouseCursor = 8; // 8 = Hand/Grab cursor.
+            dbdPlayerController->CurrentMouseCursor = 8; // 8 = Hand/Grab cursor.
         }
 
         // Check if we should switch to Gamepad Control Mode (1).
-        URootMovie* RootMovie = this->_gameInstance->GetRootMovie();
-        if (RootMovie != nullptr)
+        if (IsValid(this->_gameInstance->GetRootMovie()) == true && IsValid(this->_gameInstance->GetRootMovie()->m_ScreenController) == true)
         {
-            /* UNDEFINED ELEMENT */
-            int32_t MovieIndex = RootMovie->InternalIndex;
-            if (MovieIndex < GUObjectArray.ObjObjects.NumElements && (GUObjectArray.ObjObjects.Objects[MovieIndex].Flags & 0x20000000) == 0)
-            {
-                UScreenController* ScreenCtrl = RootMovie->m_ScreenController;
-                if (ScreenCtrl != nullptr)
-                {
-                    /* UNDEFINED ELEMENT */
-                    int32_t ScreenCtrlIndex = ScreenCtrl->InternalIndex;
-                    if (ScreenCtrlIndex < GUObjectArray.ObjObjects.NumElements && (GUObjectArray.ObjObjects.Objects[ScreenCtrlIndex].Flags & 0x20000000) == 0)
-                    {
-                        NewControlMode = 1; // XBOX / Gamepad Mode.
-                    }
-                }
-            }
+            NewControlMode = static_cast<EControlMode>(1); // XBOX / Gamepad Mode.
         }
     }
 
     // Apply the determined Control Mode to the Screen Controller.
-    URootMovie* FinalRootMovie = this->_gameInstance->GetRootMovie();
-    if (FinalRootMovie != nullptr)
+    if (IsValid(this->_gameInstance->GetRootMovie()) == true && IsValid(this->_gameInstance->GetRootMovie()->m_ScreenController) == true)
     {
-        /* UNDEFINED ELEMENT */
-        int32_t FinalMovieIndex = FinalRootMovie->InternalIndex;
-        if (FinalMovieIndex < GUObjectArray.ObjObjects.NumElements && (GUObjectArray.ObjObjects.Objects[FinalMovieIndex].Flags & 0x20000000) == 0)
-        {
-            UScreenController* FinalScreenCtrl = FinalRootMovie->m_ScreenController;
-            if (FinalScreenCtrl != nullptr)
-            {
-                /* UNDEFINED ELEMENT */
-                int32_t FinalCtrlIndex = FinalScreenCtrl->InternalIndex;
-                if (FinalCtrlIndex < GUObjectArray.ObjObjects.NumElements && (GUObjectArray.ObjObjects.Objects[FinalCtrlIndex].Flags & 0x20000000) == 0)
-                {
-                    FinalScreenCtrl->SetActiveViewsControlMode(NewControlMode);
-                }
-            }
-        }
+        this->_gameInstance->GetRootMovie()->m_ScreenController->SetActiveViewsControlMode(NewControlMode);
     }
 }
 

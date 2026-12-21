@@ -1,19 +1,13 @@
 void UDBDGameInstance::AddActorKnowledgeCollection(UActorKnowledgeCollection* collection)
 {
-    // Verify that the passed pointer is not null before proceeding.
     if (collection == nullptr)
     {
         return;
     }
 
-    // The disassembly explicitly checks the Global Object Array (GUObjectArray) 
-    // to verify the object's internal flags (specifically checking against garbage collection flags).
-    // In Unreal Engine 4.13, checking if an object is "Pending Kill" covers this logic.
     if (collection->IsPendingKill() == false)
     {
-        // Add the validated collection to the instance's array.
-        // The disassembly indicates an offset of 0x3f0, which corresponds to the _actorKnowledgeCollections member.
-        this->_actorKnowledgeCollections.Add(collection);
+        this->_actorKnowledgeCollections.AddUnique(collection);
     }
 }
 
@@ -22,19 +16,14 @@ void UDBDGameInstance::AddActorKnowledgeCollection(UActorKnowledgeCollection* co
 
 void UDBDGameInstance::AddAudioBank(UAkAudioBank* bank)
 {
-    // Verify that the input pointer is not null
     if (bank == nullptr)
     {
         return;
     }
 
-    // Check the internal object flags to ensure the object is not marked for garbage collection.
-    // The assembly performs a lookup in GUObjectArray and checks bit 29 (0x20000000), 
-    // which corresponds to EInternalObjectFlags::PendingKill in UE4.
     if (bank->IsPendingKill() == false)
     {
-        // Add the audio bank to the member array located at offset 0x408
-        this->_audioBanks.Add(bank);
+        this->_audioBanks.AddUnique(bank);
     }
 }
 
@@ -43,11 +32,7 @@ void UDBDGameInstance::AddAudioBank(UAkAudioBank* bank)
 
 void UDBDGameInstance::AddPlayer(ADBDPlayer* player)
 {
-    // Unlike previous add functions, this function does not perform a nullptr check
-    // or a PendingKill check on the input argument. It directly adds the pointer to the array.
-    
-    // The member '_players' is located at offset 0x5e8.
-    this->_players.Add(player);
+    this->_players.AddUnique(player);
 }
 
 
@@ -87,7 +72,7 @@ void UDBDGameInstance::ApplyOfferingModification()
 
 
 
-bool UDBDGameInstance::AreExtraConditionsMet()
+bool UDBDGameInstance::AreExtraConditionsMet() const
 {
     // The function utilizes a Critical Section (offset 0x5c0) to ensure thread safety 
     // while accessing the shared array.
@@ -117,62 +102,39 @@ bool UDBDGameInstance::AreExtraConditionsMet()
 
 
 
-void UDBDGameInstance::AuthorityReceivePlayerData(FUniqueNetIdRepl* id, FPlayerSavedProfileDataShared* playerProfileData, FPlayerLoadoutData* playerLoadout)
+void UDBDGameInstance::AuthorityReceivePlayerData(FUniqueNetIdRepl id, FPlayerSavedProfileDataShared playerProfileData, FPlayerLoadoutData playerLoadout)
 {
-    // Retrieve the current GameMode. The disassembly retrieves this via offset 0xF0 from the World/GameInstance context.
-    // In UE4, this is typically accessed via the World.
-    ADBDGameMode* DBDGameMode = Cast<ADBDGameMode>(this->GetWorld()->GetAuthGameMode());
-    // Check if GameMode is valid before proceeding
-    if (DBDGameMode == nullptr 
-     || DBDGameMode->IsValidLowLevel() == false 
-     || DBDGameMode->IsPendingKill()
-     || DBDGameMode->bActorIsBeingDestroyed)
+    ADBDGameMode* DBDGameMode = static_cast<ADBDGameMode*>(this->GetWorld()->GetAuthGameMode());
+    if (DBDGameMode == nullptr || DBDGameMode->IsPendingKill() == true || DBDGameMode->IsActorBeingDestroyed() == true || DBDGameMode->IsPendingKill() == true)
     {
         return;
     }
 
-    // Initialize a local instance of persistent data.
-    // Disassembly: FPlayerPersistentData::FPlayerPersistentData(&var_3b8)
     FPlayerPersistentData LocalPersistentData;
 
-    // Increment shared reference count for the UniqueNetId if it exists
-    if (id->UniqueNetId.SharedReferenceCount.ReferenceController)
-    {
-        id->UniqueNetId.SharedReferenceCount.ReferenceController->SharedReferenceCount++;
-    }
-
-    // Try to retrieve existing persistent data for this player ID
     FPlayerPersistentData* ExistingData = UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, id);
-    // Determine which data structure to write into (Local stack variable or the retrieved existing pointer)
     FPlayerPersistentData* DataToWrite = &LocalPersistentData;
-    if (ExistingData)
+    if (ExistingData != nullptr)
     {
         DataToWrite = ExistingData;
     }
 
-    // Copy Profile Data into the target structure
-    // Disassembly uses TArray::operator= and direct assignments
-    DataToWrite->SavedData.SharedData.PlayerName = playerProfileData->PlayerName;
-    DataToWrite->SavedData.SharedData.SteamId = playerProfileData->SteamId;
-    DataToWrite->SavedData.SharedData.SelectedCamperIndex = playerProfileData->SelectedCamperIndex;
-    DataToWrite->SavedData.SharedData.SelectedSlasherIndex = playerProfileData->SelectedSlasherIndex;
-    DataToWrite->SavedData.SharedData.SelectedCharacterCustomization = playerProfileData->SelectedCharacterCustomization;
-    DataToWrite->SavedData.SharedData.SlasherSkulls = playerProfileData->SlasherSkulls;
-    DataToWrite->SavedData.SharedData.CamperSkulls = playerProfileData->CamperSkulls;
-    DataToWrite->SavedData.SharedData.CamperStreak = playerProfileData->CamperStreak;
+    DataToWrite->SavedData.SharedData.PlayerName = playerProfileData.PlayerName;
+    DataToWrite->SavedData.SharedData.SteamId = playerProfileData.SteamId;
+    DataToWrite->SavedData.SharedData.SelectedCamperIndex = playerProfileData.SelectedCamperIndex;
+    DataToWrite->SavedData.SharedData.SelectedSlasherIndex = playerProfileData.SelectedSlasherIndex;
+    DataToWrite->SavedData.SharedData.SelectedCharacterCustomization = playerProfileData.SelectedCharacterCustomization;
+    DataToWrite->SavedData.SharedData.SlasherSkulls = playerProfileData.SlasherSkulls;
+    DataToWrite->SavedData.SharedData.CamperSkulls = playerProfileData.CamperSkulls;
+    DataToWrite->SavedData.SharedData.CamperStreak = playerProfileData.CamperStreak;
 
-    // Copy Loadout Data using the legacy operator
-    // Disassembly: FLegacySavedPlayerLoadoutData::operator=
-    DataToWrite->CurrentLoadout = *playerLoadout;
+    DataToWrite->CurrentLoadout = playerLoadout;
 
-    // Sync "Previous" stats with the current shared data
     DataToWrite->PreviousSlasherSkulls = DataToWrite->SavedData.SharedData.SlasherSkulls;
     DataToWrite->PreviousCamperSkulls = DataToWrite->SavedData.SharedData.CamperSkulls;
 
-    // Calculate Experience Logic
     int32_t MaxExperience = FPlayerPersistentData::GetMaxExperience(DataToWrite);
     int32_t CurrentExperience = DataToWrite->SavedData.LocalData._experience;
-
     if (CurrentExperience < 0)
     {
         MaxExperience = 0;
@@ -181,86 +143,38 @@ void UDBDGameInstance::AuthorityReceivePlayerData(FUniqueNetIdRepl* id, FPlayerS
     {
         MaxExperience = CurrentExperience;
     }
-
     DataToWrite->PreviousExperience = MaxExperience;
 
-    // Re-increment ref count for the ID before setting (Pseudo code logic matches ID preservation)
-    if (id->UniqueNetId.SharedReferenceCount.ReferenceController)
-    {
-        id->UniqueNetId.SharedReferenceCount.ReferenceController->SharedReferenceCount++;
-    }
-
-    // Save the modified data back to the persistent storage
     UDBDPersistentData::SetPlayerPersistentData(this->_persistentData, id, DataToWrite);
 
-    // Update the actual PlayerState if the player is currently in the match
     AGameState* GameState = DBDGameMode->GameState;
-
-    // The disassembly loops specifically backwards or checks array bounds
-    if (GameState && GameState->PlayerArray.Num() > 0)
+    for (int32_t i = GameState->PlayerArray.Num() - 1; i >= 0; --i)
     {
-        for (int32_t i = 0; i < GameState->PlayerArray.Num(); i++)
+        ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(GameState->PlayerArray[i]);
+        if (DBDPlayerState != nullptr)
         {
-            // Retrieve PlayerState and Cast to ADBDPlayerState
-            ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(GameState->PlayerArray[i]);
-
-            if (DBDPlayerState == nullptr)
+            if (DBDPlayerState->PlayerName.Equals(playerProfileData.PlayerName, ESearchCase::IgnoreCase))
             {
-                continue;
-            }
-
-            // Compare Player Names (Case Insensitive)
-            // Disassembly calls FGenericPlatformStricmp
-            const FString& ProfileName = playerProfileData->PlayerName.Data.Num() > 0 ? playerProfileData->PlayerName : TEXT("");
-            const FString& StateName = DBDPlayerState->PlayerName.Data.Num() > 0 ? DBDPlayerState->PlayerName : TEXT("");
-
-            if (ProfileName.Equals(StateName, ESearchCase::IgnoreCase))
-            {
-                // Synchronize data both ways between State and Persistent Data
-                UDBDPersistentData::CopyData(DBDPlayerState, DataToWrite, 0);
-                UDBDPersistentData::CopyData(DataToWrite, DBDPlayerState, 0);
-
-                // Call ForceNetUpdate on the actor to replicate changes immediately
-                // VTable Offset 0x568 resolved to ForceNetUpdate
+                UDBDPersistentData::CopyData(DBDPlayerState, DataToWrite, false);
+                UDBDPersistentData::CopyData(DataToWrite, DBDPlayerState, false);
                 DBDPlayerState->ForceNetUpdate();
+                break;
             }
         }
     }
 
-    // Handle Context System and Host Settings
-    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    if (ContextSystem)
+    UDBDServerInstance* ServerInstance = this->GetOnlineSystemHandler()->_serverInstance;
+    if (IsValid(ServerInstance))
     {
-        // Check Validity of Context System
-        if (ContextSystem->IsValidLowLevel() && ContextSystem->IsPendingKill() == false)
-        {
-            UOnlineSystemHandler* OnlineHandler = ContextSystem->m_OnlineSystemHandler;
-            if (OnlineHandler)
-            {
-                UDBDServerInstance* ServerInstance = OnlineHandler->_serverInstance;
-
-                // Check Validity of Server Instance
-                if (ServerInstance 
-                 && ServerInstance->IsValidLowLevel() 
-                 && ServerInstance->IsPendingKill() == false)
-                {
-                    // Update Host settings, passing nullptr as the second argument (originally DBDGameInstance ptr set to null)
-                    UDBDServerInstance::UpdateHostSettings(ServerInstance, nullptr);
-                }
-            }
-        }
+        FString gameType;
+        ServerInstance->UpdateHostSettings(gameType);
     }
-
-    // Local variable 'LocalPersistentData' is destroyed here automatically (C++ RAII).
-    // The disassembly shows explicit FMemory::Free calls corresponding to the destruction of 
-    // the TArrays inside 'LocalPersistentData' and the input structs.
 }
 
 
 
 
-void UDBDGameInstance::BeginLoadingScreen(const FString* MapName)
+void UDBDGameInstance::BeginLoadingScreen(const FString& MapName)
 {
     // Create a local instance of loading screen attributes structure
     // This corresponds to the stack allocation at the beginning of the function
@@ -289,20 +203,7 @@ void UDBDGameInstance::BeginLoadingScreen(const FString* MapName)
     // internal inlined code for TSharedPtr assignment/construction.
     LoadingScreenAttributes.WidgetLoadingScreen = FLoadingScreenAttributes::NewTestLoadingScreenWidget();
 
-    // 140247742: Call GetMoviePlayer function. 
-    // The pseudo code indicates it returns a SharedPointer wrapper, checking Object access.
-    // 140247752: Call virtual function at offset 0x28 (SetupLoadingScreen) with attributes.
-    // /* UNDEFINED ELEMENT */ - GetMoviePlayer appears to be a global helper or static accessor in this context.
-    IGameMoviePlayer* MoviePlayer = GetMoviePlayer();
-    if (MoviePlayer)
-    {
-        MoviePlayer->SetupLoadingScreen(LoadingScreenAttributes);
-    }
-
-    // 140247781 - End: The function epilogue handles the destruction of local variables.
-    // The loops involving FMemory::Free in the disassembly correspond to the 
-    // destructor of LoadingScreenAttributes (specifically the MoviePaths TArray) 
-    // and the TSharedPtr WidgetLoadingScreen going out of scope.
+    GetMoviePlayer()->SetupLoadingScreen(LoadingScreenAttributes);
 }
 
 
@@ -369,27 +270,13 @@ bool UDBDGameInstance::ConsumeTravelToSplash()
 
 void UDBDGameInstance::CreateEACInterface()
 {
-    // Check if the _eac instance already exists and is valid.
-    // The disassembly performs a direct check on GUObjectArray flags (specifically checking against pending kill/unreachable),
-    // which is the internal implementation of the IsValid() helper in Unreal Engine.
     if (IsValid(this->_eac))
     {
         return;
     }
 
-    // Create a new instance of UDBDEasyAntiCheat.
-    // The disassembly calls FObjectInitializer::AssertIfInConstructor and StaticConstructObject_Internal.
-    // This is the standard compiled result of calling NewObject<T>() with the Transient Package as the outer.
-    // The string "NewObject with empty name..." in the disassembly confirms this was a NewObject call.
     this->_eac = NewObject<UDBDEasyAntiCheat>(GetTransientPackage());
-
-    // Assign 'this' (the UDBDGameInstance) to the member at offset 0xA0 of the created _eac object.
-    // We check if creation was successful to be safe, though NewObject usually asserts on failure.
-    if (this->_eac)
-    {
-        // We assume the member at offset 0xA0 is a pointer to the GameInstance (e.g., 'OwningGameInstance').
-        this->_eac->GameInstance = this; // Offset: 0xA0
-    }
+    this->_eac->_gameInstance = this;
 }
 
 
@@ -420,87 +307,22 @@ void UDBDGameInstance::DBDApplyOfferingModification(float lightModifier, float f
 
 void UDBDGameInstance::DBDDeleteLocalSaveFile()
 {
-    // 1. Initialize Online Subsystem
     FName SubsystemName;
-    FMemory::Memset(&SubsystemName, 0, sizeof(FName)); // memset 0 implies None/Default
-    
     IOnlineSubsystem* OnlineSub = IOnlineSubsystem::Get(SubsystemName);
 
-    // 2. Access the User Cloud Interface via VTable [0x40]
-    if (OnlineSub == nullptr)
-    {
-        return;
-    }
-
-    // VTable Offset 0x40 maps to GetUserCloudInterface()
-    TSharedPtr<IOnlineUserCloud> UserCloud = OnlineSub->GetUserCloudInterface();
+    IOnlineUserCloudPtr UserCloud = OnlineSub->GetUserCloudInterface();
     if (UserCloud.IsValid())
     {
-        // 3. Get the Local Player and their UniqueNetId
-        TSharedPtr<const FUniqueNetId> UniqueNetId = nullptr;
-        ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-        if (LocalPlayer)
-        {
-            UniqueNetId = LocalPlayer->GetPreferredUniqueNetId();
-        }
+        TSharedPtr<const FUniqueNetId> UniqueNetId = this->GetLocalPlayerByIndex(0)->GetPreferredUniqueNetId();
 
-        if (UniqueNetId.IsValid())
-        {
-            // The disassembly creates a Hex string from the UniqueID. 
-            // Blocks 1-3 use a manual loop implementation, while Blocks 4-7 use GetHexEncodedString.
-            // For readability and functionality, we utilize the standard UE4 helper.
-            FString HexId = UniqueNetId->GetHexEncodedString();
-
-            // Undefined String Literals (referenced in disassembly data segments)
-            // These usually represent file prefixes or suffixes (e.g., "ProfileSave", "Inventory", etc.)
-            const FString StringData_1 = TEXT("UNDEFINED_DATA_1"); /* UNDEFINED ELEMENT - data_143585758 */
-            const FString StringData_2 = TEXT("UNDEFINED_DATA_2"); /* UNDEFINED ELEMENT - data_1435857a8 */
-            const FString StringData_3 = TEXT("UNDEFINED_DATA_3"); /* UNDEFINED ELEMENT - data_143585798 */
-            const FString StringData_4 = TEXT("UNDEFINED_DATA_4"); /* UNDEFINED ELEMENT - data_143585788 */
-            const FString StringData_5 = TEXT("UNDEFINED_DATA_5"); /* UNDEFINED ELEMENT - data_143585778 */
-            const FString StringData_6 = TEXT("UNDEFINED_DATA_6"); /* UNDEFINED ELEMENT - data_143585768 */
-            const FString StringData_7 = TEXT("UNDEFINED_DATA_7"); /* UNDEFINED ELEMENT - data_1435857c8 */
-
-            // --- Deletion Block 1 ---
-            // Constructs filename: HexId + StringData_1
-            FString Filename1 = HexId + StringData_1;
-            
-            // /* UNDEFINED VTABLE (0xC0) */ - Mapped to IOnlineUserCloud::DeleteUserFile via signature analysis
-            // Args: (const FUniqueNetId&, const FString&, bool bCloud, bool bLocal)
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename1, true, true);
-
-            // --- Deletion Block 2 ---
-            // Constructs filename: HexId + StringData_2
-            FString Filename2 = HexId + StringData_2;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename2, true, true);
-
-            // --- Deletion Block 3 ---
-            // Constructs filename: HexId + StringData_3
-            FString Filename3 = HexId + StringData_3;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename3, true, true);
-
-            // --- Deletion Block 4 ---
-            // The disassembly logic shifts here. It concatenates the result of the previous string construction
-            // with new data, or re-encodes. Based on flow: HexId + StringData_4
-            FString Filename4 = HexId + StringData_4;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename4, true, true);
-
-            // --- Deletion Block 5 ---
-            // Calls GetHexEncodedString explicitly again in disassembly
-            FString HexIdRe = UniqueNetId->GetHexEncodedString(); 
-            FString Filename5 = HexIdRe + StringData_5;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename5, true, true);
-
-            // --- Deletion Block 6 ---
-            FString Filename6 = HexIdRe + StringData_6;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename6, true, true);
-
-            // --- Deletion Block 7 ---
-            FString Filename7 = HexIdRe + StringData_7;
-            UserCloud->DeleteUserFile(*UniqueNetId, Filename7, true, true);
-        }
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profje"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profj"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profjce"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profjc"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profv"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".prof"), true, true);
+        UserCloud->DeleteUserFile(*UniqueNetId, TEXT("ProfileSaves/") + UniqueNetId->GetHexEncodedString() + TEXT(".profd"), true, true);
     }
-    // SharedPtr ReferenceController destructor handles cleanup automatically in C++
 }
 
 
@@ -508,56 +330,35 @@ void UDBDGameInstance::DBDDeleteLocalSaveFile()
 
 void UDBDGameInstance::DBDForceLoad()
 {
-    // Load the full profile using the facade.
-    // The disassembly accesses the _playerDataFacade member (offset 0x3c0) and calls the function.
-    if (this->_playerDataFacade)
-    {
-        this->_playerDataFacade->LoadFullProfile();
-    }
+    this->_playerDataFacade->LoadFullProfile();
 
-    // Retrieve the World from the GameInstance.
-    // Assembly calls vtable function at offset 0x108 (index 33). In UGameInstance/UObject, this corresponds to GetWorld().
-    UWorld* World = this->GetWorld();
-    if (World == nullptr)
+    if (this->GetWorld() == nullptr)
     {
         return;
     }
 
-    // Access the global GEngine pointer.
-    // The disassembly performs detailed checks against GUObjectArray to ensure GEngine is reachable.
-    // In standard C++, checking the pointer validity and IsValid() logic suffices.
-    if (GEngine == nullptr)
+    if (GEngine == nullptr || GEngine->IsPendingKill() == true)
     {
         return;
     }
 
-    // Attempt to get the first local PlayerController using the Engine and World.
-    // Assembly: UEngine::GetFirstLocalPlayerController
-    APlayerController* LocalPlayerController = GEngine->GetFirstLocalPlayerController(World);
+    APlayerController* LocalPlayerController = GEngine->GetFirstLocalPlayerController(this->GetWorld());
     if (LocalPlayerController == nullptr)
     {
         return;
     }
 
-    // Cast the generic PlayerController to the specific ADBDPlayerControllerBase class.
-    // The disassembly compares ClassTreeIndex and ClassTreeNumChildren to verify inheritance (logic of Cast<>).
     ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(LocalPlayerController);
-    // If the Cast failed, the result is nullptr.
     if (DBDController == nullptr)
     {
         return;
     }
 
-    // Perform validity checks on the Controller.
-    // The disassembly checks the Global Object Array flags (Unreachable) and a specific bitfield at offset 0x140 (PendingKill).
-    // In UE4 C++, IsPendingKill() covers the object destruction state checks.
-    if (DBDController->IsPendingKill())
+    if (DBDController->IsPendingKill() == true || DBDController->IsActorBeingDestroyed() == true || DBDController->IsPendingKill() == true)
     {
         return;
     }
 
-    // If the controller is valid, load the profile statistics.
-    // Assembly: ADBDPlayerControllerBase::Local_LoadProfileStats
     DBDController->Local_LoadProfileStats();
 }
 
@@ -576,64 +377,38 @@ void UDBDGameInstance::DBDForceSave()
 
 
 
-void UDBDGameInstance::DBDLogFindSessions(int32_t searchType, int32_t rank, uint8_t ignoreVersion)
+void UDBDGameInstance::DBDLogFindSessions(int32_t searchType, int32_t rank, bool ignoreVersion)
 {
-    // Retrieve the first local player associated with this game instance.
-    // /* UNREAL AUTO GENERATED FUNCTION */
     ULocalPlayer* LocalPlayer = this->GetFirstGamePlayer();
-    // Validate the LocalPlayer pointer (retrieved at the start).
-    // The disassembly checks this late in the execution flow (address 14024e538).
-    // Validate the LocalPlayer internal flags.
-    if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill())
+
+    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
+    if (ContextSystem == nullptr || ContextSystem->IsPendingKill() == true)
     {
         return;
     }
 
-    // Access the custom Context System variable.
-    // /* UNDEFINED ELEMENT */ - _contextSystem is likely a custom member of UDBDGameInstance.
-    class UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-    // Validate ContextSystem. The disassembly performs a Global Object Array lookup here 
-    // to check internal flags (specifically RF_PendingKill/Unreachable).
-    // Checking if the object is pending kill matches the bitwise operations in the disassembly (shr eax, 0x1d).
-    if (ContextSystem == nullptr || ContextSystem->IsPendingKill())
-    {
-        return;
-    }
-
-    // Access the Online System Handler from the context system.
-    // /* UNDEFINED ELEMENT */ - m_OnlineSystemHandler is a member of UGameFlowContextSystem.
-    // Validate the OnlineSystemHandler internal flags via Global Object Array.
-    class UOnlineSystemHandler* OnlineSystemHandler = ContextSystem->m_OnlineSystemHandler;
-    // Validate the OnlineSystemHandler pointer.
-    if (OnlineSystemHandler == nullptr || OnlineSystemHandler->IsPendingKill())
-    {
-        return;
-    }
-
-    // Double-check the Context System validity before the final call.
-    // The disassembly repeats the Global Object check for ContextSystem here. 
-    // If it fails now, it nulls the handler (though the previous returns usually catch this).
-    if (ContextSystem == nullptr || ContextSystem->IsPendingKill())
-    {
-        OnlineSystemHandler = nullptr;
-    }
-
-    // Safety check: if the handler became null in the step above, we must return to avoid a crash.
-    // Note: The assembly zeroes the register RBX (OnlineSystemHandler) and proceeds, 
-    // but the following call requires a valid instance.
+    UOnlineSystemHandler* OnlineSystemHandler = ContextSystem->m_OnlineSystemHandler;
     if (OnlineSystemHandler == nullptr)
     {
         return;
     }
 
-    // Prepare the UniqueNetId.
-    // GetPreferredUniqueNetId returns a TSharedPtr.
-    // /* UNREAL AUTO GENERATED FUNCTION */
-    TSharedPtr<const FUniqueNetId> UniqueNetId = LocalPlayer->GetPreferredUniqueNetId();
+    if (OnlineSystemHandler->IsPendingKill() == true || LocalPlayer == nullptr)
+    {
+        return;
+    }
 
-    // Call the logging function on the OnlineSystemHandler.
-    // /* UNDEFINED ELEMENT */ - LogFindSessionSearch is a custom function.
-    OnlineSystemHandler->LogFindSessionSearch(UniqueNetId, searchType, rank, ignoreVersion);
+    if (LocalPlayer->IsPendingKill() == true)
+    {
+        return;
+    }
+
+    if (ContextSystem == nullptr || ContextSystem->IsPendingKill() == true)
+    {
+        OnlineSystemHandler = nullptr;
+    }
+
+    OnlineSystemHandler->LogFindSessionSearch(LocalPlayer->GetPreferredUniqueNetId(), searchType, rank, ignoreVersion);
 }
 
 
@@ -641,53 +416,19 @@ void UDBDGameInstance::DBDLogFindSessions(int32_t searchType, int32_t rank, uint
 
 void UDBDGameInstance::DBDToggleLightingLoaded()
 {
-    // Define the name of the lighting level to toggle.
-    // The assembly instantiates FName with "Ambiant01".
-    FName LevelName = FName(TEXT("Ambiant01"));
-
-    // Retrieve the streaming level object associated with this name.
-    // /* UNREAL AUTO GENERATED FUNCTION */
-    class ULevelStreaming* StreamingLevel = UGameplayStatics::GetStreamingLevel(this, LevelName);
-
-    // Initialize LatentActionInfo.
-    // The assembly explicitly sets the first 8 bytes to -1 (Linkage and UUID)
-    // and the remaining bytes (ExecutionFunction and CallbackTarget) to 0.
-    struct FLatentActionInfo LatentInfo;
+    FLatentActionInfo LatentInfo;
     LatentInfo.Linkage = -1;
     LatentInfo.UUID = -1;
     LatentInfo.ExecutionFunction = NAME_None;
     LatentInfo.CallbackTarget = nullptr;
 
-    // Check the internal state of the streaming level.
-    // Assembly: test byte [rax+0xb0], 0x20
-    // If the bit is SET (0x20), it falls through to Unload.
-    // If the bit is CLEAR (0x00), it jumps to Load.
-    // This implies: If (IsLoaded) -> Unload, Else -> Load.
-    // Note: accessing bitfields directly is unsafe; using the standard accessor.
-    
-    bool bIsLevelLoaded = false;
-    
-    // Safety check: The assembly assumes GetStreamingLevel returns a valid pointer (dereferencing rax+0xb0 immediately).
-    // In C++, strictly following the assembly logic:
-    if (StreamingLevel)
+    if (UGameplayStatics::GetStreamingLevel(this, FName(TEXT("Ambiant01")))->bShouldBeLoaded)
     {
-        bIsLevelLoaded = StreamingLevel->IsLevelLoaded();
-    }
-
-    if (bIsLevelLoaded)
-    {
-        // Path A: The level is loaded/active. Unload it.
-        // Assembly passes: this, LevelName, LatentInfo. 
-        // The boolean 'bShouldBlockOnUnload' is implicitly false (register r9 is not set).
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        UGameplayStatics::UnloadStreamLevel(this, LevelName, LatentInfo, false);
+        UGameplayStatics::UnloadStreamLevel(this, FName(TEXT("Ambiant01")), LatentInfo);
     }
     else
     {
-        // Path B: The level is not loaded. Load it.
-        // Assembly sets r9b = 1 (bShouldBlockOnLoad) and r8d = 1 (bMakeVisibleAfterLoad).
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        UGameplayStatics::LoadStreamLevel(this, LevelName, true, true, LatentInfo);
+        UGameplayStatics::LoadStreamLevel(this, FName(TEXT("Ambiant01")), true, true, LatentInfo);
     }
 }
 
@@ -696,118 +437,86 @@ void UDBDGameInstance::DBDToggleLightingLoaded()
 
 void UDBDGameInstance::DBD_AddAllItemsAddonsOfferingsToInventory(int32_t amount)
 {
-    // Define the lookup keys for the databases.
-    // In the disassembly, these are passed as data pointers (e.g., data_143585588).
-    const FName ItemDBId = FName(TEXT("ItemDB"));       // Placeholder name for data_143585588
-    const FName AddonDBId = FName(TEXT("ItemAddonDB"));     // Placeholder name for data_143585598
-    const FName OfferingDBId = FName(TEXT("OfferingDB")); // Placeholder name for data_143585608
+    const FString ItemDBId = TEXT("/Game/Data/ItemDB.ItemDB");
+    const FString AddonDBId = TEXT("/Game/Data/ItemAddonDB.ItemAddonDB");
+    const FString OfferingDBId = TEXT("/Game/Data/OfferingDB.OfferingDB");
 
-    // This array will be reused for all three categories to store row names.
-    TArray<FName> RowNames;
-
-    // ---------------------------------------------------------
-    // 1. Process Items
-    // ---------------------------------------------------------
-    
-    // Retrieve the DataTable for Items from the global design tunables.
-    // /* UNDEFINED ELEMENT */ - UDBDDesignTunables::_databases is a TSet<TPair<FName, UDataTable*>>.
-    // The assembly performs a FindId and then pointer arithmetic to get the value.
     UDataTable* ItemTable = nullptr;
     if (UDBDDesignTunables::_databases.Contains(ItemDBId))
     {
         ItemTable = UDBDDesignTunables::_databases[ItemDBId];
     }
 
-    // If the table exists, process it.
-    if (ItemTable)
+    TArray<FName> RowNames = ItemTable->GetRowNames();
+    for (const FName& ItemID : RowNames)
     {
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = ItemTable->GetRowNames();
-
-        // Iterate through all item names found in the table.
-        for (const FName& ItemID : RowNames)
+        if (amount > 0)
         {
-            // Add the item 'amount' times.
-            if (amount > 0)
+            for (int32_t i = amount; i > 0; --i)
             {
-                int32_t i = amount;
-                while (i != 0)
-                {
-                    // /* UNDEFINED ELEMENT */
-                    this->DBD_AddItemToInventory(ItemID);
-                    i--;
-                }
+                this->DBD_AddItemToInventory(ItemID);
             }
         }
     }
 
-    // ---------------------------------------------------------
-    // 2. Process Addons
-    // ---------------------------------------------------------
-
-    // Retrieve the DataTable for Addons.
     UDataTable* AddonTable = nullptr;
     if (UDBDDesignTunables::_databases.Contains(AddonDBId))
     {
         AddonTable = UDBDDesignTunables::_databases[AddonDBId];
     }
 
-    if (AddonTable)
+    RowNames = AddonTable->GetRowNames();
+    for (const FName& AddonID : RowNames)
     {
-        // Reuse RowNames array. The C++ assignment operator handles the 
-        // FMemory::Free logic seen in assembly (14024e804).
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = AddonTable->GetRowNames();
-
-        for (const FName& AddonID : RowNames)
+        if (amount > 0)
         {
-            if (amount > 0)
+            for (int32_t j = amount; j > 0; --j)
             {
-                int32_t j = amount;
-                while (j != 0)
-                {
-                    // /* UNDEFINED ELEMENT */
-                    this->DBD_AddItemAddonToInventory(AddonID);
-                    j--;
-                }
+                this->DBD_AddItemAddonToInventory(AddonID);
             }
         }
     }
 
-    // ---------------------------------------------------------
-    // 3. Process Offerings
-    // ---------------------------------------------------------
-
-    // Retrieve the DataTable for Offerings.
     UDataTable* OfferingTable = nullptr;
     if (UDBDDesignTunables::_databases.Contains(OfferingDBId))
     {
         OfferingTable = UDBDDesignTunables::_databases[OfferingDBId];
     }
 
-    if (OfferingTable)
+    RowNames = OfferingTable->GetRowNames();
+    for (const FName& OfferingID : RowNames)
     {
-        // Reuse RowNames array again.
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = OfferingTable->GetRowNames();
-
-        for (const FName& OfferingID : RowNames)
+        if (amount > 0)
         {
-            if (amount > 0)
+            for (int32_t k = amount; k > 0; --k)
             {
-                int32_t k = amount;
-                while (k != 0)
-                {
-                    // /* UNDEFINED ELEMENT */
-                    this->DBD_AddOfferingToInventory(OfferingID);
-                    k--;
-                }
+                this->DBD_AddOfferingToInventory(OfferingID);
             }
         }
     }
+}
 
-    // The TArray 'RowNames' goes out of scope here, triggering the final 
-    // FMemory::Free logic seen at 14024e988.
+void UDBDGameInstance::DBD_AddAllPerksToInventory(int32_t amount)
+{
+    const FString PerkDBId = TEXT("/Game/Data/PerkDB.PerkDB");
+
+    UDataTable* PerkTable = nullptr;
+    if (UDBDDesignTunables::_databases.Contains(PerkDBId))
+    {
+        PerkTable = UDBDDesignTunables::_databases[PerkDBId];
+    }
+
+    TArray<FName> RowNames = PerkTable->GetRowNames();
+    for (const FName& PerkID : RowNames)
+    {
+        if (amount > 0)
+        {
+            for (int32_t i = amount; i > 0; --i)
+            {
+                this->DBD_AddPerkToInventory(PerkID);
+            }
+        }
+    }
 }
 
 
@@ -829,24 +538,13 @@ void UDBDGameInstance::DBD_AddBloodPoints(int32_t count)
     FString Source = FString(TEXT("Cheat"));
 
     // Retrieve the player state.
-    // /* UNDEFINED ELEMENT */ - GetLocalPlayerState is a custom function.
-    class APlayerState* PlayerState = this->GetLocalPlayerState();
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
 
     // Add the experience points (BloodPoints) to the persistent data.
-    // /* UNDEFINED ELEMENT */ - AddExperience is a member of FPlayerPersistentData.
     PersistentData->AddExperience(count, Source, PlayerState);
 
-    // Access the Player Data Storage Facade to save the profile.
-    // /* UNDEFINED ELEMENT */ - _playerDataFacade is a member of UDBDGameInstance.
-    class UPlayerDataStorageFacade* PlayerDataFacade = this->_playerDataFacade;
-
     // Save the profile immediately.
-    // The assembly passes '0' as the second argument.
-    // /* UNDEFINED ELEMENT */
-    if (PlayerDataFacade)
-    {
-        PlayerDataFacade->SaveFullProfile(false);
-    }
+    this->_playerDataFacade->SaveFullProfile(false);
 }
 
 
@@ -865,21 +563,14 @@ void UDBDGameInstance::DBD_AddCamperSkulls(int32_t count)
 
 void UDBDGameInstance::DBD_AddEverythingToInventory()
 {
-    // Define the lookup keys for the databases based on the distinct data addresses in assembly.
-    const FName ItemDBId = FName(TEXT("ItemDB"));       // data_143585588
-    const FName AddonDBId = FName(TEXT("ItemAddonDB"));     // data_143585598
-    const FName PerkDBId = FName(TEXT("PerkDB"));       // data_1435855b8
-    const FName OfferingDBId = FName(TEXT("OfferingDB")); // data_143585608
+    const FString ItemDBId = TEXT("/Game/Data/ItemDB.ItemDB");
+    const FString AddonDBId = TEXT("/Game/Data/ItemAddonDB.ItemAddonDB");
+    const FString PerkDBId = TEXT("/Game/Data/PerkDB.PerkDB");
+    const FString OfferingDBId = TEXT("/Game/Data/OfferingDB.OfferingDB");
 
-    // Reusable array to hold row names, matching the memory reuse pattern in assembly.
     TArray<FName> RowNames;
     UDataTable* TableToProcess = nullptr;
 
-    // ---------------------------------------------------------
-    // 1. Process Items
-    // ---------------------------------------------------------
-
-    // /* UNDEFINED ELEMENT */ - Accessing the custom _databases map.
     if (UDBDDesignTunables::_databases.Contains(ItemDBId))
     {
         TableToProcess = UDBDDesignTunables::_databases[ItemDBId];
@@ -889,21 +580,11 @@ void UDBDGameInstance::DBD_AddEverythingToInventory()
         TableToProcess = nullptr;
     }
 
-    if (TableToProcess)
+    RowNames = TableToProcess->GetRowNames();
+    for (const FName& ItemID : RowNames)
     {
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = TableToProcess->GetRowNames();
-
-        for (const FName& ItemID : RowNames)
-        {
-            // /* UNDEFINED ELEMENT */
-            this->DBD_AddItemToInventory(ItemID);
-        }
+        this->DBD_AddItemToInventory(ItemID);
     }
-
-    // ---------------------------------------------------------
-    // 2. Process Addons
-    // ---------------------------------------------------------
 
     if (UDBDDesignTunables::_databases.Contains(AddonDBId))
     {
@@ -914,23 +595,11 @@ void UDBDGameInstance::DBD_AddEverythingToInventory()
         TableToProcess = nullptr;
     }
 
-    if (TableToProcess)
+    RowNames = TableToProcess->GetRowNames();
+    for (const FName& AddonID : RowNames)
     {
-        // Reassigning RowNames frees the previous memory and allocates new for Addons.
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = TableToProcess->GetRowNames();
-
-        for (const FName& AddonID : RowNames)
-        {
-            // /* UNDEFINED ELEMENT */
-            this->DBD_AddItemAddonToInventory(AddonID);
-        }
+        this->DBD_AddItemAddonToInventory(AddonID);
     }
-
-    // ---------------------------------------------------------
-    // 3. Process Perks
-    // ---------------------------------------------------------
-    // Note: This block was absent in the previous function but is present here at 14024ecf7.
 
     if (UDBDDesignTunables::_databases.Contains(PerkDBId))
     {
@@ -941,21 +610,11 @@ void UDBDGameInstance::DBD_AddEverythingToInventory()
         TableToProcess = nullptr;
     }
 
-    if (TableToProcess)
+    RowNames = TableToProcess->GetRowNames();
+    for (const FName& PerkID : RowNames)
     {
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = TableToProcess->GetRowNames();
-
-        for (const FName& PerkID : RowNames)
-        {
-            // /* UNDEFINED ELEMENT */
-            this->DBD_AddPerkToInventory(PerkID);
-        }
+        this->DBD_AddPerkToInventory(PerkID);
     }
-
-    // ---------------------------------------------------------
-    // 4. Process Offerings
-    // ---------------------------------------------------------
 
     if (UDBDDesignTunables::_databases.Contains(OfferingDBId))
     {
@@ -966,19 +625,11 @@ void UDBDGameInstance::DBD_AddEverythingToInventory()
         TableToProcess = nullptr;
     }
 
-    if (TableToProcess)
+    RowNames = TableToProcess->GetRowNames();
+    for (const FName& OfferingID : RowNames)
     {
-        // /* UNREAL AUTO GENERATED FUNCTION */
-        RowNames = TableToProcess->GetRowNames();
-
-        for (const FName& OfferingID : RowNames)
-        {
-            // /* UNDEFINED ELEMENT */
-            this->DBD_AddOfferingToInventory(OfferingID);
-        }
+        this->DBD_AddOfferingToInventory(OfferingID);
     }
-
-    // Implicit FMemory::Free occurs here as RowNames goes out of scope.
 }
 
 
@@ -1020,11 +671,7 @@ void UDBDGameInstance::DBD_AddFearTokens(int32_t count)
     playerData->SavedData.LocalData._fearTokens = newAmount;
 
     // 7. Save the profile
-    // Offset 0x3C0 is _playerDataFacade
-    if (this->_playerDataFacade)
-    {
-        this->_playerDataFacade->SaveFullProfile(false); // 0 is likely an enum or boolean flag
-    }
+    this->_playerDataFacade->SaveFullProfile(false);
 }
 
 
@@ -1042,14 +689,7 @@ void UDBDGameInstance::DBD_AddItemAddonToInventory(FName ItemAddonID)
     if (itemAddonData == nullptr)
     {
         FString errorMessage = FString::Printf(TEXT("Invalid addon ID"));
-
-        // Display error message in Red (FColor::Red)
-        if (GEngine)
-        {
-            // The disassembly calls a function labeled 'AddStructReferencedObjectsOrNot', 
-            // but the arguments (GEngine, -1, 5.0f, Red, String) confirm this is AddOnScreenDebugMessage.
-            GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
-        }
+        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
         return;
     }
 
@@ -1063,14 +703,9 @@ void UDBDGameInstance::DBD_AddItemAddonToInventory(FName ItemAddonID)
     // We translate this to the standard UE4 IsValid check and retrieval of the role.
     EPlayerRole playerGameRole = EPlayerRole::VE_None;
 
-    if (IsValid(localPlayerState))
+    if (IsValid(localPlayerState) == true && localPlayerState->IsActorBeingDestroyed() == false && IsValid(localPlayerState) == true)
     {
-        // Accessing 'GameRole' at offset 0x750 based on disassembly
         playerGameRole = localPlayerState->GameRole;
-    }
-    else
-    {
-        playerGameRole = EPlayerRole::VE_None;
     }
 
     // 5. Get Saved Profile Data
@@ -1103,12 +738,7 @@ void UDBDGameInstance::DBD_AddItemAddonToInventory(FName ItemAddonID)
     FString successMessage = FString::Printf(TEXT("Added item addon %s"), *itemName);
 
     // 9. Display Success Message
-    // Display success message in Green (FColor::Green)
-    if (GEngine)
-    {
-        // Using AddOnScreenDebugMessage to match the functionality of the 'AddStructReferencedObjectsOrNot' call in disassembly
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
-    }
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
 }
 
 
@@ -1126,14 +756,7 @@ void UDBDGameInstance::DBD_AddItemToInventory(FName ItemID)
     if (itemData == nullptr)
     {
         FString errorMessage = FString::Printf(TEXT("Invalid item ID"));
-
-        // Display error message in Red (FColor::Red)
-        if (GEngine)
-        {
-            // The disassembly calls 'AddStructReferencedObjectsOrNot' with color/string args, 
-            // representing a symbol mismatch for AddOnScreenDebugMessage.
-            GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
-        }
+        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
         return;
     }
 
@@ -1145,14 +768,9 @@ void UDBDGameInstance::DBD_AddItemToInventory(FName ItemID)
     // The disassembly performs manual IsValid checks on the UObjectArray and internal flags.
     EPlayerRole playerGameRole = EPlayerRole::VE_None;
 
-    if (IsValid(localPlayerState))
+    if (IsValid(localPlayerState) == true && localPlayerState->IsActorBeingDestroyed() == false && IsValid(localPlayerState) == true)
     {
-        // Accessing 'GameRole' at offset 0x750
         playerGameRole = localPlayerState->GameRole;
-    }
-    else
-    {
-        playerGameRole = EPlayerRole::VE_None;
     }
 
     // 5. Get Saved Profile Data
@@ -1187,10 +805,7 @@ void UDBDGameInstance::DBD_AddItemToInventory(FName ItemID)
 
     // 9. Display Success Message
     // Display success message in Green (FColor::Green)
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
-    }
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
 }
 
 
@@ -1208,14 +823,7 @@ void UDBDGameInstance::DBD_AddOfferingToInventory(FName ItemID)
     if (offeringData == nullptr)
     {
         FString errorMessage = FString::Printf(TEXT("Invalid item ID"));
-
-        // Display error message in Red (FColor::Red)
-        if (GEngine)
-        {
-            // The disassembly calls 'AddStructReferencedObjectsOrNot' with color/string args, 
-            // representing a symbol mismatch for AddOnScreenDebugMessage.
-            GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
-        }
+        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
         return;
     }
 
@@ -1227,14 +835,9 @@ void UDBDGameInstance::DBD_AddOfferingToInventory(FName ItemID)
     // The disassembly performs manual IsValid checks on the UObjectArray and internal flags.
     EPlayerRole playerGameRole = EPlayerRole::VE_None;
 
-    if (IsValid(localPlayerState))
+    if (IsValid(localPlayerState) == true && localPlayerState->IsActorBeingDestroyed() == false && IsValid(localPlayerState) == true)
     {
-        // Accessing 'GameRole' at offset 0x750
         playerGameRole = localPlayerState->GameRole;
-    }
-    else
-    {
-        playerGameRole = EPlayerRole::VE_None;
     }
 
     // 5. Check Save Data Validity
@@ -1273,10 +876,7 @@ void UDBDGameInstance::DBD_AddOfferingToInventory(FName ItemID)
 
     // 9. Display Success Message
     // Display success message in Green (FColor::Green)
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
-    }
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
 }
 
 
@@ -1294,14 +894,7 @@ void UDBDGameInstance::DBD_AddPerkToInventory(FName PerkID)
     if (perkData == nullptr)
     {
         FString errorMessage = FString::Printf(TEXT("Invalid perk ID"));
-
-        // Display error message in Red (FColor::Red)
-        if (GEngine)
-        {
-            // The disassembly calls 'AddStructReferencedObjectsOrNot' with color/string args, 
-            // representing a symbol mismatch for AddOnScreenDebugMessage.
-            GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
-        }
+        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, errorMessage);
         return;
     }
 
@@ -1313,14 +906,9 @@ void UDBDGameInstance::DBD_AddPerkToInventory(FName PerkID)
     // The disassembly performs manual IsValid checks on the UObjectArray and internal flags.
     EPlayerRole playerGameRole = EPlayerRole::VE_None;
 
-    if (IsValid(localPlayerState))
+    if (IsValid(localPlayerState) == true && localPlayerState->IsActorBeingDestroyed() == false && IsValid(localPlayerState) == true)
     {
-        // Accessing 'GameRole' at offset 0x750
         playerGameRole = localPlayerState->GameRole;
-    }
-    else
-    {
-        playerGameRole = EPlayerRole::VE_None;
     }
 
     // 5. Get Saved Profile Data
@@ -1345,11 +933,7 @@ void UDBDGameInstance::DBD_AddPerkToInventory(FName PerkID)
     }
 
     // 7. Check Perk Tags (Restriction Check)
-    // Accessing 'Tags' array at offset 0x160 based on disassembly [rbx+0x160]
-    // The disassembly iterates the array looking for a specific value (data_143621850).
-    // We assume this data pointer represents a specific FName, likely "Teachable" or "Unavailable" in context.
-    /* UNDEFINED ELEMENT - 'RestrictedTag' represents the unknown global FName being compared against */
-    const FName RestrictedTag = FName("Disabled"); // Placeholder name based on logic context
+    const FName RestrictedTag(TEXT("Disabled"));
     for (const FName& Tag : perkData->Tags)
     {
         // Comparing raw FName values (pointers in UE4 often optimize to index comparisons)
@@ -1370,10 +954,7 @@ void UDBDGameInstance::DBD_AddPerkToInventory(FName PerkID)
 
     // 10. Display Success Message
     // Display success message in Green (FColor::Green)
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
-    }
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Green, successMessage);
 }
 
 
@@ -1381,72 +962,30 @@ void UDBDGameInstance::DBD_AddPerkToInventory(FName PerkID)
 
 void UDBDGameInstance::DBD_AddSkulls(int32_t camperSkullsCount, int32_t slasherSkullsCount)
 {
-    // 1. Get Local Player
-    // Retrieving local player at index 0.
-    ULocalPlayer* localPlayer = this->GetGameInstance()->GetLocalPlayerByIndex(0);
+    ULocalPlayer* localPlayer = this->GetLocalPlayerByIndex(0);
+    TSharedPtr<const FUniqueNetId> uniqueNetId = localPlayer->GetPreferredUniqueNetId();
 
-    // 2. Get Unique Net ID
-    // The disassembly retrieves the UniqueNetId as a TSharedPtr/TSharedRef.
-    // Note: The disassembly shows manual reference count manipulation, which is handled automatically by TSharedPtr in C++.
-    TSharedPtr<const FUniqueNetId> uniqueNetId;
-    if (localPlayer)
-    {
-        uniqueNetId = localPlayer->GetPreferredUniqueNetId();
-    }
-
-    // 3. Prepare Leaderboard Write Object
-    // The disassembly constructs an 'FOnlineLeaderboardWrite' object on the stack (initializing vtable and members).
-    // It then calls SetIntStat twice.
     FOnlineLeaderboardWrite writeObject;
+    writeObject.SetIntStat(DBDProfileStats::DBD_CAMPER_SKULLS, camperSkullsCount);
+    writeObject.SetIntStat(DBDProfileStats::DBD_KILLER_SKULLS, slasherSkullsCount);
 
-    // We assume the data pointers in disassembly correspond to these FNames based on context.
-    const FName CamperSkullsStatName("CamperSkulls");
-    const FName SlasherSkullsStatName("SlasherSkulls");
+    this->PlayerProfileDAL->UpdatePlayerStats(uniqueNetId.ToSharedRef(), writeObject);
+    this->PlayerProfileDAL->UploadCurrentPlayerStats();
 
-    // FOnlineStats::SetIntStat is called for both arguments.
-    writeObject.SetIntStat(CamperSkullsStatName, camperSkullsCount);
-    writeObject.SetIntStat(SlasherSkullsStatName, slasherSkullsCount);
-
-    // 4. Update Backend via DAL
-    // Accessing PlayerProfileDAL at offset 0x120.
-    if (this->PlayerProfileDAL)
-    {
-        // Update stats requires the NetId and the WriteObject.
-        // The disassembly passes the TSharedPtr logic for the NetId.
-        if (uniqueNetId.IsValid())
-        {
-            this->PlayerProfileDAL->UpdatePlayerStats(uniqueNetId.ToSharedRef(), writeObject);
-        }
-
-        // Upload the changes immediately.
-        this->PlayerProfileDAL->UploadCurrentPlayerStats();
-    }
-
-    // 5. Update Local Persistent Data
-    /* UNDEFINED ELEMENT - Custom function to get persistent data */
     FPlayerPersistentData* persistentData = this->GetLocalPlayerPersistentData();
-
     if (persistentData)
     {
-        // Offsets 0x1a0 and 0x1a4 correspond to SlasherSkulls and CamperSkulls in the SharedData struct.
         persistentData->SavedData.SharedData.SlasherSkulls += slasherSkullsCount;
         persistentData->SavedData.SharedData.CamperSkulls += camperSkullsCount;
     }
 
-    // 6. Update Player Controller
-    if (localPlayer)
+    APlayerController* playerController = localPlayer->PlayerController;
+    if (playerController)
     {
-        APlayerController* playerController = localPlayer->PlayerController;
-        if (playerController)
+        ADBDPlayerControllerBase* dbdController = Cast<ADBDPlayerControllerBase>(playerController);
+        if (IsValid(dbdController) == true && dbdController->IsActorBeingDestroyed() == false && IsValid(dbdController) == true)
         {
-            // The disassembly performs a manual class hierarchy check (IsA) against ADBDPlayerControllerBase.
-            ADBDPlayerControllerBase* dbdController = Cast<ADBDPlayerControllerBase>(playerController);
-
-            if (dbdController)
-            {
-                // Reload profile stats on the controller to reflect changes.
-                dbdController->Local_LoadProfileStats();
-            }
+            dbdController->Local_LoadProfileStats();
         }
     }
 }
@@ -1454,42 +993,30 @@ void UDBDGameInstance::DBD_AddSkulls(int32_t camperSkullsCount, int32_t slasherS
 
 
 
+void UDBDGameInstance::DBD_AddSlasherSkulls(int32_t count)
+{
+    this->DBD_AddSkulls(0, count);
+}
+
+
+
+
 void UDBDGameInstance::DBD_AddToRitual(int32_t index, float value)
 {
-    // 1. Retrieve the custom Player State.
-    // The disassembly calls a specific function "GetLocalPlayerState" which is not 
-    // part of the standard UGameInstance API.
-    class ADBDPlayerState* PlayerState = this->GetLocalPlayerState(); /* UNDEFINED ELEMENT */
-    // 2. Validate the PlayerState pointer.
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
     if (PlayerState == nullptr)
     {
         return;
     }
 
-    // 3. Check Object Validity and Destruction State.
-    // The disassembly performs two distinct checks here:
-    // A. It checks the Global Object Array to see if the object is marked 'PendingKill' or 'Unreachable' (Result of (Flags >> 0x1d) & 1).
-    // B. It checks the specific boolean flag at offset 0x140 bit 0x04. 
-    // bit 0x04 corresponds to 'bActorIsBeingDestroyed'.
-    if (PlayerState->IsPendingKill() || PlayerState->bActorIsBeingDestroyed)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    // 4. Access the Ritual Handler.
-    // The assembly performs a redundant validity check on the PlayerState here (checking the GUObjectArray again).
-    // This is often a result of using a macro like `IsValid(PlayerState)` or accessing a `TWeakObjectPtr` 
-    // immediately before accessing a member.
-    if (PlayerState->IsPendingKill())
+    if (PlayerState->IsPendingKill() == false)
     {
-        // Retrieve the component from offset 0x778.
-        class URitualHandlerComponent* RitualHandler = PlayerState->RitualHandler;
-
-        // 5. Execute the Ritual modification.
-        // The instruction 'call URitualHandlerComponent::CheatAddToRitual' is executed.
-        // Note: The assembly does not show an explicit null check for 'RitualHandler' itself, 
-        // relying on the validity of the PlayerState.
-        RitualHandler->CheatAddToRitual(index, value); /* UNDEFINED ELEMENT */
+        PlayerState->RitualHandler->CheatAddToRitual(index, value);
     }
 }
 
@@ -1498,87 +1025,35 @@ void UDBDGameInstance::DBD_AddToRitual(int32_t index, float value)
 
 void UDBDGameInstance::DBD_AddToStat(FName statName, float amount)
 {
-    // Retrieve the first local player from the Game Instance
-    // 14024fa17 call UGameInstance::GetLocalPlayerByIndex
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
+    TSharedPtr<const FUniqueNetId> UniqueNetId = LocalPlayer->GetPreferredUniqueNetId();
 
-    // Retrieve the UniqueNetId (TSharedPtr) from the local player
-    // 14024fa27 call ULocalPlayer::GetPreferredUniqueNetId
-    TSharedPtr<const FUniqueNetId> UniqueNetId = nullptr;
-    if (LocalPlayer)
-    {
-        UniqueNetId = LocalPlayer->GetPreferredUniqueNetId();
-    }
-
-    // Create a stack-allocated FOnlineLeaderboardWrite object (identified by vtable initialization at 14024faa3)
-    // This object acts as a container for the stats to be written
     FOnlineLeaderboardWrite WriteObject;
-
-    // Convert the FName statName to a string to check for substrings
-    // 14024fafe call FName::ToString
+    FString FloatSuffix = TEXT("_float");
     FString StatNameStr = statName.ToString();
-
-    // Check if the stat name contains the substring "_float"
-    // 14024fb25 call FString::Find
-    // 0xffffffff in assembly corresponds to INDEX_NONE or -1 in C++
-    int32 FoundIndex = StatNameStr.Find(TEXT("_float"), ESearchCase::IgnoreCase, ESearchDir::FromStart, -1);
+    int32 FoundIndex = StatNameStr.Find(FloatSuffix, ESearchCase::IgnoreCase, ESearchDir::FromStart, -1);
 
     if (FoundIndex == -1)
     {
-        // If "_float" is NOT found, treat the amount as an Integer
-        // 14024fb41 cvttss2si (convert float to signed integer)
-        // 14024fb46 call FOnlineStats::SetIntStat
         WriteObject.SetIntStat(statName, (int32)amount);
     }
     else
     {
-        // If "_float" IS found, treat the amount as a Float
-        // 14024fb3a call FOnlineStats::SetFloatStat
         WriteObject.SetFloatStat(statName, amount);
     }
 
-    // Access the PlayerProfileDAL member variable (Offset 0x120 in assembly)
-    // 14024fb8e mov rcx, qword [rsi+0x120]
-    if (this->PlayerProfileDAL)
+    this->PlayerProfileDAL->UpdatePlayerStats(UniqueNetId.ToSharedRef(), WriteObject);
+    this->PlayerProfileDAL->UploadCurrentPlayerStats();
+
+    APlayerController* PlayerController = LocalPlayer->PlayerController;
+    if (PlayerController)
     {
-        // Update the player stats in the Data Access Layer
-        // 14024fb89 call UPlayerProfileDAL::UpdatePlayerStats
-        this->PlayerProfileDAL->UpdatePlayerStats(UniqueNetId, &WriteObject);
-
-        // Upload the stats to the backend/service
-        // 14024fb95 call UPlayerProfileDAL::UploadCurrentPlayerStats
-        this->PlayerProfileDAL->UploadCurrentPlayerStats();
-    }
-
-    // Perform checks on the PlayerController to potentially load profile stats
-    if (LocalPlayer)
-    {
-        APlayerController* PlayerController = LocalPlayer->PlayerController;
-
-        if (PlayerController)
+        ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(PlayerController);
+        if (IsValid(DBDController) == true && DBDController->IsActorBeingDestroyed() == false && IsValid(DBDController) == true)
         {
-            // Verify if the controller is of type ADBDPlayerControllerBase
-            // 14024fbaa ADBDPlayerControllerBase::GetPrivateStaticClass (Class hierarchy check)
-            ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(PlayerController);
-
-            if (DBDController)
-            {
-                // The assembly performs manual checks against GUObjectArray (14024fbcb - 14024fbfc)
-                // checking flags (PendingKill, Unreachable). In C++, IsValid() covers these checks.
-                bool bIsValid = DBDController->IsValidLowLevel();
-
-                if (bIsValid)
-                {
-                    // 14024fc1d call ADBDPlayerControllerBase::Local_LoadProfileStats
-                    DBDController->Local_LoadProfileStats();
-                }
-            }
+            DBDController->Local_LoadProfileStats();
         }
     }
-
-    // The FOnlineLeaderboardWrite destructor and TSharedPtr destructors 
-    // are called automatically here as the stack frame unwinds.
-    // (Corresponds to 14024fc4d TSparseArray::Empty and FMemory::Free calls in assembly)
 }
 
 
@@ -1612,189 +1087,87 @@ void UDBDGameInstance::DBD_AnalyticsTest()
 
 void UDBDGameInstance::DBD_AssignNewRitual()
 {
-    // Retrieve the local player state cast to the custom DBD class
-    // 14024fd94 call UDBDGameInstance::GetLocalPlayerState
     ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
-    // Basic null check
-    // 14024fd9c test rax, rax
     if (PlayerState == nullptr)
     {
         return;
     }
 
-    // The assembly block from 14024fda1 to 14024fdf7 performs direct checks against 
-    // the global object array (GUObjectArray) and internal bitflags.
-    // It verifies if the object index is valid, if the object is not reachable, 
-    // or if it is marked as PendingKill (byte at offset 0x140 & 0x4).
-    // In standard Unreal Engine C++, this logic is encapsulated in IsValid() or IsValidLowLevel().
-    if (PlayerState->IsValidLowLevel() == false)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    // Retrieve the RitualHandler component stored in the PlayerState
-    // 14024fdf9 mov rcx, qword [r8+0x778] (Offset 0x778 corresponds to the RitualHandler pointer)
-    URitualHandlerComponent* RitualHandler = PlayerState->RitualHandler;
-    // Check if the handler exists before calling (implied safety in C++, though assembly does a direct JMP)
-    if (RitualHandler)
+    if (PlayerState->IsPendingKill() == false)
     {
-        // Call the function to assign a new ritual.
-        // 14024fe09 jmp URitualHandlerComponent::AssignNewRitual
-        // The assembly uses a "tail call" (JMP instead of CALL) optimization here 
-        // because this is the last operation in the function.
-        RitualHandler->AssignNewRitual();
+        PlayerState->RitualHandler->AssignNewRitual();
     }
 }
 
 
 
 
-void UDBDGameInstance::DBD_ChangeSteamOverlayPosition(EPresenceNotificationPosition position, int32 verticalOffset, int32 horizontalOffset)
+void UDBDGameInstance::DBD_ChangeSteamOverlayPosition(int32_t position, int32_t verticalOffset, int32_t horizontalOffset)
 {
-    // Initialize the module name FName
-    // 14024fe2d lea rdx, "OnlinePresence"
     FName ModuleName = FName(TEXT("OnlinePresence"));
-
-    // Load the module checked. This retrieves the interface for the plugin.
-    // 14024fe42 call FModuleManager::LoadModuleChecked
     IOnlinePresencePlugin& OnlinePresencePlugin = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(ModuleName);
-
-    // Call the virtual function SetNotificationPosition.
-    // The 'position' integer is cast to the enum type.
-    // The verticalOffset and horizontalOffset arguments are ignored by the assembly implementation.
-    // 14024fe50 call qword [r8+0x158] (Resolved as SetNotificationPosition)
-    OnlinePresencePlugin.SetNotificationPosition(position);
+    OnlinePresencePlugin.SetNotificationPosition(static_cast<EPresenceNotificationPosition>(position));
 }
 
 
 
 
-void UDBDGameInstance::DBD_CheckForNewContent()
+void UDBDGameInstance::DBD_CheckForNewContent() const
 {
-    // Check if the context system is valid before proceeding.
     if (this->_contextSystem == nullptr)
     {
         return;
     }
 
-    // ---------------------------------------------------------
-    // Online Presence / Data Store Logic
-    // ---------------------------------------------------------
+    IOnlinePresencePlugin::DataStore()->GetLocalAppBuildId();
 
-    // Obtain a shared reference to the DataStore subsystem via the plugin.
-    // The disassembly indicates a TSharedRef is returned here.
-    TSharedRef<IDataStorePresenceSubsystem> DataStoreRef = IOnlinePresencePlugin::DataStore();
-
-    // Access the interface object.
-    IDataStorePresenceSubsystem* DataStoreObj = &DataStoreRef.Get();
-
-    if (DataStoreObj)
-    {
-        // Call the virtual function at offset 0x128.
-        // Based on provided context, this is GetLocalAppBuildId.
-        // The return value (int32) is calculated but not stored or used in the subsequent logic.
-        DataStoreObj->GetLocalAppBuildId();
-    }
-
-    // Note: The disassembly shows manual reference counting decrement logic here.
-    // In C++, the TSharedRef destructor handles this automatically when DataStoreRef goes out of scope.
-
-    // ---------------------------------------------------------
-    // Game User Settings Logic
-    // ---------------------------------------------------------
-
-    // Retrieve the base Game User Settings from the global engine instance.
     UGameUserSettings* GenericSettings = UEngine::GetGameUserSettings(GEngine);
     if (GenericSettings == nullptr)
     {
         return;
     }
 
-    // Attempt to cast the generic settings to the specific UDBDGameUserSettings class.
-    // The disassembly uses class tree index comparison, which is the internal implementation of Cast<>.
     UDBDGameUserSettings* DBDSettings = Cast<UDBDGameUserSettings>(GenericSettings);
     if (DBDSettings == nullptr)
     {
         return;
     }
 
-    // ---------------------------------------------------------
-    // Validity Check
-    // ---------------------------------------------------------
-
-    // The disassembly checks specific internal flags (likely EInternalObjectFlags).
-    // "test al, 0x1" usually checks for PendingKill or Unreachable states in the object array.
     if (DBDSettings->IsPendingKill())
     {
         return;
     }
 
-    // ---------------------------------------------------------
-    // Content Details Logic
-    // ---------------------------------------------------------
+    TArray<FNewContentDetails*> NewContentDetailsArray = this->DesignTunables->GetNewContentDetails();
 
-    TArray<FNewContentDetails*> NewContentDetailsArray;
-
-    // Retrieve the list of new content details.
-    UDBDDesignTunables::GetNewContentDetails(this->DesignTunables, NewContentDetailsArray);
-
-    // Initialize the maximum weight found. initialized to -1 (0xffffffff) in disassembly.
-    int32 MaxWeightFound = -1;
-
-    // Check if the array contains any elements.
     if (NewContentDetailsArray.Num() > 0)
     {
-        // Iterate through the content details to find the highest weight/ID.
+        int32 MaxWeightFound = -1;
         for (int32 Index = 0; Index < NewContentDetailsArray.Num(); Index++)
         {
             FNewContentDetails* ContentItem = NewContentDetailsArray[Index];
             if (ContentItem)
             {
-                /* UNDEFINED ELEMENT */
-                // Accessing an int32 property at offset 0x8 of FNewContentDetails.
-                // Since the struct definition is not fully provided, we access it via pointer arithmetic.
-                // This represents the "Weight" or "News ID" of the content item.
-                int32 ItemWeight = *(int32*)((uint8*)ContentItem + 0x8);
-
+                int32 ItemWeight = ContentItem->Weight;
                 if (ItemWeight >= MaxWeightFound)
                 {
                     MaxWeightFound = ItemWeight;
                 }
             }
         }
-    }
 
-    // ---------------------------------------------------------
-    // Comparison and Transition Logic
-    // ---------------------------------------------------------
-
-    // Compare the highest weight found in the tunables against the one stored in User Settings.
-    // Offset 0x170 is explicitly identified as HighestWeightSeenNews.
-    if (MaxWeightFound != DBDSettings->HighestWeightSeenNews)
-    {
-        UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-        // Access the Prompt Context Group.
-        // Disassembly implies usage of std::shared_ptr logic here.
-        auto& PromptContextGroup = ContextSystem->m_SystemPromptsContextGroup;
-
-        // Ensure the system is valid (simplified logic flow).
-        if (ContextSystem)
+        if (MaxWeightFound != DBDSettings->HighestWeightSeenNews)
         {
-            /* UNDEFINED ELEMENT */
-            // Call RequestTransition on the context group.
-            // Arguments derived from registers:
-            // RCX (this): PromptContextGroup._Ptr
-            // RDX (Out): Return value (shared_ptr ref)
-            // R8: 1
-            // R9: 0x5C
-            // Stack: 0x1 (true)
-
-            CTX::ContextGroup::RequestTransition(PromptContextGroup, 1, 0x5C, true);
+            UGameFlowContextSystem* ContextSystem = this->_contextSystem;
+            std::shared_ptr<CTX::ContextGroup> PromptContextGroup = ContextSystem->m_SystemPromptsContextGroup;
+            PromptContextGroup->RequestTransition(1, 0x5C, true);
         }
     }
-
-    // TArray cleanup (FMemory::Free) occurs automatically here via destructor.
 }
 
 
@@ -1802,30 +1175,9 @@ void UDBDGameInstance::DBD_CheckForNewContent()
 
 void UDBDGameInstance::DBD_ClearInventory()
 {
-    // Retrieve the local player state associated with this GameInstance.
-    // Disassembly: call UDBDGameInstance::GetLocalPlayerState
-    class APlayerState* LocalPlayerState = this->GetLocalPlayerState();
-
-    // Retrieve the Saved Profile Data for the specific Player State.
-    // Disassembly: call UDBDGameInstance::GetCharacterSavedProfileDataForPlayerState
-    struct FCharacterSavedProfileData* CharacterSavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(LocalPlayerState);
-
-    // The code initiates the removal of inventory items using a specific predicate.
-    // 
-    // Disassembly Notes:
-    // 1. The code manually allocates memory (operator new) and sets up a VTable 
-    //    (UE4Function_Private::TFunction...) to create a functor.
-    // 2. The function pointer passed to this functor is identified by the decompiler as 
-    //    'Scaleform::GFx::AS2::AvmButton::ActsAsButton'. This is likely an incorrect symbol 
-    //    resolution for the actual internal inventory filtering function.
-    // 3. Since the actual logic of the predicate is ambiguous due to the symbol mismatch, 
-    //    it is marked as an undefined element below.
-
-    if (CharacterSavedProfileData)
-    {
-        // Calling RemoveAllInventoryNamed with the constructed predicate.
-        CharacterSavedProfileData->RemoveAllInventoryNamed( /* UNDEFINED ELEMENT */);
-    }
+    ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
+    FCharacterSavedProfileData* CharacterSavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(LocalPlayerState);
+    CharacterSavedProfileData->RemoveAllInventoryNamed([](FName) { return true; });
 }
 
 
@@ -1833,70 +1185,21 @@ void UDBDGameInstance::DBD_ClearInventory()
 
 void UDBDGameInstance::DBD_DestroySteamInventory()
 {
-    // Access the persistent data member
     UDBDPersistentData* PersistentData = this->_persistentData;
-
-    // Access the cloud inventory array from persistent data
-    // ASM: mov rax, qword [rcx+0x3b8] -> movsxd rbx, dword [rax+0x518]
-    TArray<FSteamInventoryItem>& CloudInventory = PersistentData->_cloudInventory;
+    TArray<FCloudInventoryItem>& CloudInventory = PersistentData->_cloudInventory;
     int32_t ArrayNum = CloudInventory.Num();
-    // Check if the array is empty
     if (ArrayNum == 0)
     {
         return;
     }
 
-    // ---------------------------------------------------------
-    // Create a local copy of the array.
-    // ASM: TArray::ResizeForCopy followed by j_memcpy.
-    // This creates a safe snapshot of the inventory to iterate over.
-    // ---------------------------------------------------------
-    TArray<FSteamInventoryItem> InventoryCopy;
-
-    // Reserve memory and uninitialized count matching the source
-    InventoryCopy.Reserve(ArrayNum);
-    InventoryCopy.SetNumUninitialized(ArrayNum);
-
-    // Copy the raw memory from the source allocator to the local copy
-    // ASM: call j_memcpy
-    FMemory::Memcpy(InventoryCopy.GetData(), CloudInventory.GetData(), ArrayNum * sizeof(FSteamInventoryItem));
-
-    // ---------------------------------------------------------
-    // Iterate over the copied array
-    // ---------------------------------------------------------
-    for (int32_t Index = 0; Index < ArrayNum; Index = Index + 1)
+    TArray<FCloudInventoryItem> InventoryCopy = CloudInventory;
+    for (const FCloudInventoryItem& CurrentItem : InventoryCopy)
     {
-        FSteamInventoryItem* CurrentItem = &InventoryCopy[Index];
-
-        // Retrieve the DataStore subsystem.
-        // ASM: call IOnlinePresencePlugin::DataStore
-        // The disassembly shows logic for handling a TSharedRef/Ptr (ref counting decrement at end of loop).
-
-        /* UNDEFINED ELEMENT */
         TSharedRef<IDataStorePresenceSubsystem> DataStoreRef = IOnlinePresencePlugin::DataStore();
-
         IDataStorePresenceSubsystem* DataStoreObject = &DataStoreRef.Get();
-
-        // ---------------------------------------------------------
-        // Call DestroyItem (Previously VTable offset 0x168)
-        // ---------------------------------------------------------
-        // ASM: call qword [rax+0x168]
-        // Arg1 (this): DataStoreObject
-        // Arg2 (edx): CurrentItem->ItemId (dword [rdi])
-        // Arg3 (r8d): 1 (Quantity)
-        if (DataStoreObject)
-        {
-            DataStoreObject->DestroyItem(CurrentItem->ItemId, 1);
-        }
-
-        // The TSharedRef "DataStoreRef" goes out of scope here.
-        // ASM: Logic at 0x14025017c checks reference counts and destroys the object if needed.
-        // This is handled automatically by the C++ TSharedRef destructor.
+        DataStoreObject->DestroyItem(CurrentItem.DefinitionId, 1);
     }
-
-    // The local array "InventoryCopy" goes out of scope here.
-    // ASM: Logic at 0x1402501af calls FMemory::Free.
-    // This is handled automatically by the TArray destructor.
 }
 
 
@@ -1904,60 +1207,26 @@ void UDBDGameInstance::DBD_DestroySteamInventory()
 
 void UDBDGameInstance::DBD_DisplayCurrentUserStat(FName statName)
 {
-    // Retrieve the local player at index 0
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-    // Verify if the LocalPlayer is valid. 
-    // The disassembly performs a low-level check against GUObjectArray here (ObjObjects.NumElements and Flags).
-    // In C++, IsValid() or a nullptr check typically encapsulates this logic.
-    if (LocalPlayer == nullptr)
+    if (IsValid(LocalPlayer) == false)
     {
         return;
     }
 
-    // Prepare variables for the stat retrieval
     int32 Value = 0;
-    bool bRetrievalSuccess = false;
-
-    // Access the PlayerProfileDAL member variable (Offset 0x120 in disassembly)
-    // The disassembly does not explicitly check for nullptr here, but implies it exists.
-    if (this->PlayerProfileDAL)
-    {
-        // Call the Data Access Layer to get the stat.
-        // It takes the statName and a pointer to the integer Value.
-        // Returns true (1) on success, false (0) on failure.
-        bRetrievalSuccess = this->PlayerProfileDAL->GetCurrentPlayerStat(statName, &Value);
-    }
+    bool bRetrievalSuccess = this->PlayerProfileDAL->GetCurrentPlayerStat(statName, &Value);
 
     FString DebugMessage;
-
-    // Branch based on the result of the retrieval (14025024a)
     if (bRetrievalSuccess)
     {
-        // Success case: Format "StatName : Value"
-        // 14025025a: u"%s : %i"
         DebugMessage = FString::Printf(TEXT("%s : %i"), *statName.ToString(), Value);
     }
     else
     {
-        // Failure case: Format "StatName : Could not retrieve."
-        // 14025028a: u"%s : Could not retrieve."
         DebugMessage = FString::Printf(TEXT("%s : Could not retrieve."), *statName.ToString());
     }
 
-    // Display the message on screen via GEngine
-    // Disassembly loads GEngine (1402502bc)
-    if (GEngine)
-    {
-        // Arguments identified from disassembly:
-        // Key (edx): -1 (0xffffffff)
-        // TimeToDisplay (xmm2): 10.0f (0x41200000)
-        // DisplayColor (r9d): FColor::Cyan
-        // DebugMessage: The formatted string
-        // bNewerOnTop (stack+0x28): true (0x1)
-        // TextScale (stack+0x30): FVector2D::UnitVector
-
-        GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Cyan, DebugMessage, true, FVector2D::UnitVector);
-    }
+    GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Cyan, DebugMessage, true, FVector2D::UnitVector);
 }
 
 
@@ -1965,54 +1234,39 @@ void UDBDGameInstance::DBD_DisplayCurrentUserStat(FName statName)
 
 void UDBDGameInstance::DBD_DumpSessions()
 {
-    // Call virtual function to get the World.
-    // Based on the offset 0x108 and usage (accessing AuthorityGameMode), this represents GetWorld().
-    class UWorld* World = this->GetWorld();
-    if (World == nullptr)
+    UWorld* World = this->GetWorld();
+    if (IsValid(World) == false)
     {
         return;
     }
 
-    // Retrieve AuthorityGameMode.
-    // In UE4.13 UWorld, offset 0xF0 corresponds to the AuthorityGameMode member.
-    class AGameMode* AuthorityGameMode = World->AuthorityGameMode;
-    // Check if AuthorityGameMode is not null.
+    AGameMode* AuthorityGameMode = World->AuthorityGameMode;
     if (AuthorityGameMode == nullptr)
     {
         return;
     }
 
-    // Check if AuthorityGameMode is valid (not pending kill / accessible in GUObjectArray).
-    // The disassembly checks bit 0x4 at offset 0x140 (bActorIsBeingDestroyed).
-    if (IsValid(AuthorityGameMode) == false)
+    if (AuthorityGameMode->IsPendingKill() == true || AuthorityGameMode->IsActorBeingDestroyed() == true || AuthorityGameMode->IsPendingKill() == true)
     {
         return;
     }
 
-    // Retrieve GameSession from the GameMode.
-    // In AGameMode, offset 0x3C0 corresponds to the GameSession member.
-    class AGameSession* GameSession = AuthorityGameMode->GameSession;
+    AGameSession* GameSession = AuthorityGameMode->GameSession;
     if (GameSession == nullptr)
     {
         return;
     }
 
-    // Verify that the GameSession is of type ADBDGameSession.
-    // The disassembly explicitly compares ClassTreeIndex against ADBDGameSession::StaticClass().
     if (GameSession->IsA(ADBDGameSession::StaticClass()) == false)
     {
         return;
     }
 
-    // Check if GameSession is valid (not pending kill / accessible in GUObjectArray).
-    // The disassembly repeats the check for bActorIsBeingDestroyed (offset 0x140, bit 0x4).
-    if (IsValid(GameSession) == false)
+    if (GameSession->IsPendingKill() == true || GameSession->IsActorBeingDestroyed() == true || GameSession->IsPendingKill() == true)
     {
         return;
     }
 
-    // Call the virtual function DumpSessionState.
-    // The provided VTable info identifies offset 0x678 as DumpSessionState.
     GameSession->DumpSessionState();
 }
 
@@ -2021,34 +1275,15 @@ void UDBDGameInstance::DBD_DumpSessions()
 
 void UDBDGameInstance::DBD_GenerateBloodWeb(int32 level)
 {
-    // Retrieve the local player state. 
-    // This appears to be a helper function within the GameInstance to fetch the state of the local player.
-    /* UNDEFINED ELEMENT */
-    class APlayerState* localPlayerState = this->GetLocalPlayerState();
-
-    // Retrieve the character saved profile data structure for the specific player state.
-    // The return type is explicitly identified as FCharacterSavedProfileData pointer.
-    /* UNDEFINED ELEMENT */
-    struct FCharacterSavedProfileData* characterSavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(localPlayerState);
-    // Validate that the profile data exists before proceeding.
+    ADBDPlayerState* localPlayerState = this->GetLocalPlayerState();
+    FCharacterSavedProfileData* characterSavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(localPlayerState);
     if (characterSavedProfileData == nullptr)
     {
         return;
     }
 
-    // Update the BloodWebLevel in the retrieved profile structure.
     characterSavedProfileData->BloodWebLevel = level;
-
-    // Retrieve the BloodWeb Manager instance to perform operations on the web.
-    /* UNDEFINED ELEMENT */
-    class UBloodwebManager* bloodWebManager = this->GetBloodWebManager();
-    // Request the BloodWeb Manager to build the web in place.
-    /* UNDEFINED ELEMENT */
-    bloodWebManager->BuildWebInPlace();
-
-    // Access the Player Data Storage Facade to save the full profile.
-    // The integer '0' from disassembly is interpreted here as a boolean 'false' (likely for an 'Immediate' or 'Async' flag).
-    /* UNDEFINED ELEMENT */
+    this->GetBloodWebManager()->BuildWebInPlace();
     this->_playerDataFacade->SaveFullProfile(false);
 }
 
@@ -2057,45 +1292,21 @@ void UDBDGameInstance::DBD_GenerateBloodWeb(int32 level)
 
 void UDBDGameInstance::DBD_GenerateNewRandomRitual()
 {
-    // 1402504d6: Call GetLocalPlayerState to retrieve the current player state
-    class ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
-    // 1402504de: Check if the pointer is null
-    if (LocalPlayerState == nullptr)
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
+    if (PlayerState == nullptr)
     {
         return;
     }
 
-    // 1402504e3 - 14025051b: Validation Logic
-    // The disassembly performs two specific checks here:
-    // 1. It looks up the object in the global GUObjectArray and checks the flags (Bit 29 / 0x1d shift) 
-    //    to see if the object is Unreachable (EInternalObjectFlags::Unreachable).
-    // 2. It checks the boolean bitfield at offset 0x140 for the 3rd bit (0x4).
-    //    According to the provided structure image, this corresponds to 'bActorIsBeingDestroyed'.
-    if (LocalPlayerState->IsPendingKill() || LocalPlayerState->bActorIsBeingDestroyed)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    // 140250520 - 140250533: Redundant Validation
-    // The disassembly repeats the GUObjectArray check (InternalIndex check) here. 
-    // This is likely a compiler artifact or inlined IsValid() macro. 
-    // We do not need to repeat the 'if' block in C++ as the previous check covers this logic.
-
-    // 14025053a: Get the current UTC time
-    // The disassembly allocates stack space for the return value and calls FDateTime::UtcNow
-    FDateTime CurrentTime = FDateTime::UtcNow();
-
-    // 14025053f: Access the RitualHandler component
-    // Offset 0x778 in ADBDPlayerState corresponds to the RitualHandler pointer.
-    class URitualHandlerComponent* RitualHandler = LocalPlayerState->RitualHandler;
-    // 140250550: Call TryGenerateCachedRitual
-    // Arguments passed in registers:
-    // RDX (Arg 1): CurrentTime.Ticks (rax from UtcNow)
-    // R8  (Arg 2): 1 (hardcoded integer/boolean true)
-    // R9  (Arg 3): 1 (hardcoded integer/boolean true)
-    if (RitualHandler)
+    if (PlayerState->IsPendingKill() == false)
     {
-        RitualHandler->TryGenerateCachedRitual(CurrentTime.GetTicks(), 1, 1);
+        FDateTime CurrentTime = FDateTime::UtcNow();
+        PlayerState->RitualHandler->TryGenerateCachedRitual(CurrentTime, true, true);
     }
 }
 
@@ -2104,46 +1315,21 @@ void UDBDGameInstance::DBD_GenerateNewRandomRitual()
 
 void UDBDGameInstance::DBD_GenerateNewRitual(FName name)
 {
-    // Call a helper function to retrieve the current LocalPlayerState.
-    // Based on the ASM call: UDBDGameInstance::GetLocalPlayerState
-    /* UNDEFINED ELEMENT */
-    class ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
-    // detailed check for nullptr as per instructions
-    if (LocalPlayerState == nullptr)
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
+    if (PlayerState == nullptr)
     {
         return;
     }
 
-    /* * Context for the following checks:
-     * 1. The ASM accesses GUObjectArray using the object's InternalIndex (offset 0xC).
-     * It checks the global flags (specifically bit 29). In UE4, this corresponds to checking
-     * if the object is Unreachable or Pending Kill (IsPendingKill).
-     * 2. The ASM checks byte offset 0x140 with mask 0x4.
-     * Referring to the provided structure image, this corresponds to the bitfield 'bActorIsBeingDestroyed'.
-     */
-
-     // Check if the object is pending kill (Standard UE4 IsPendingKill logic found in ASM)
-    // Check if the actor is in the process of being destroyed (Bit 2 of the union at offset 0x140)
-    if (LocalPlayerState->IsPendingKill() || LocalPlayerState->bActorIsBeingDestroyed)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    /* * Note: The disassembly performs the IsPendingKill check (GUObjectArray lookup) a second time here.
-     * This is likely due to compiler generation of a macro (like ensure(IsValid(obj))) or specific
-     * safety checks in the original source code.
-     * Since we verified IsPendingKill above, we proceed to the function call.
-     */
-
-     // Access the RitualHandler component from the PlayerState.
-     // Offset 0x778 in ADBDPlayerState according to ASM comments.
-     /* UNDEFINED ELEMENT */
-    class URitualHandlerComponent* RitualHandler = LocalPlayerState->RitualHandler;
-
-    // Call the function to try and generate the cached ritual.
-    // Function: URitualHandlerComponent::TryGenerateCachedRitualWithKey
-    /* UNDEFINED ELEMENT */
-    RitualHandler->TryGenerateCachedRitualWithKey(name);
+    if (PlayerState->IsPendingKill() == false)
+    {
+        PlayerState->RitualHandler->TryGenerateCachedRitualWithKey(name);
+    }
 }
 
 
@@ -2151,15 +1337,7 @@ void UDBDGameInstance::DBD_GenerateNewRitual(FName name)
 
 void UDBDGameInstance::DBD_GetRegion()
 {
-    // Access the RegionFinder component at offset 0x100.
-    /* UNDEFINED ELEMENT */
-    class URegionFinder* RegionFinder = this->RegionFinder;
-
-    // Call GetBestRegion.
-    // The ASM allocates stack space (rsp+0x30) for the return value (FName), 
-    // but does not use it before the function returns void.
-    // The signature 'GetBestRegion(const* this)' implies a const member function.
-    const FName BestRegion = RegionFinder->GetBestRegion();
+    this->RegionFinder->GetBestRegion();
 }
 
 
@@ -2167,59 +1345,25 @@ void UDBDGameInstance::DBD_GetRegion()
 
 void UDBDGameInstance::DBD_GotoSplashScreen(bool showDefaultDialogueOnSplashScreen)
 {
-    // Access the Context System
     UGameFlowContextSystem* contextSystem = this->_contextSystem;
-
-    // Access m_GameFlowContextGroup.
-    // The disassembly (lines 14025063c) explicitly increments the strong reference count (_Uses).
-    // This indicates a local std::shared_ptr copy is being created on the stack from the class member.
     std::shared_ptr<CTX::ContextGroup> gameFlowContextGroup = contextSystem->m_GameFlowContextGroup;
 
-    // The ASM calls GetArraySize on the raw pointer (_Ptr) of the shared_ptr.
-    // 0xd is hexadecimal for 13.
-    // Note: CTX::ContextGroup appears to inherit from or be castable to Scaleform::GFx::AS3::VectorBase<long>.
-    /* UNDEFINED ELEMENT - Explicit call to Scaleform VectorBase */
-    auto* gameFlowRawPtr = (Scaleform::GFx::AS3::VectorBase<long>*)gameFlowContextGroup.get();
-
-    if (gameFlowRawPtr->GetArraySize() != 13)
+    if (Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(gameFlowContextGroup.get()) != 13)
     {
-        // Access m_OverlayContextGroup.
-        // Similar to above, a local std::shared_ptr copy is created (ref count incremented at 14025066f).
         std::shared_ptr<CTX::ContextGroup> overlayContextGroup = this->_contextSystem->m_OverlayContextGroup;
+        overlayContextGroup->RequestContextEnd();
 
-        // Call RequestContextEnd.
-        // The disassembly passes the raw pointer of the group.
-        // It returns a std::shared_ptr<CTX::TaskHandle> (via hidden return pointer at rsp+0x20), 
-        // which is immediately destroyed (ref count decremented/checked at 140250685).
-        // We call the function and allow the returned temporary object to go out of scope immediately.
-        /* UNDEFINED ELEMENT */
-        CTX::ContextGroup::RequestContextEnd(overlayContextGroup.get());
-
-        // Set disconnected state
         this->SetIsDisconnected(false);
-
-        // Update profile offline status
         this->_isProfileOffline = false;
 
-        // Determine transition ID based on the boolean argument.
-        // 0x29 = 41, 0x2d = 45.
         uint32_t transitionId = 41;
-
         if (showDefaultDialogueOnSplashScreen == false)
         {
             transitionId = 45;
         }
 
-        // Perform the travel
         this->TravelToSplashScreen(transitionId);
-
-        // The 'overlayContextGroup' shared_ptr goes out of scope here.
-        // This generates the ASM cleanup code (1402506e2 - 14025070d):
-        // Decrements _Uses. If 0, calls VTable Dispose. Decrements _Weaks. If 0, calls VTable Delete.
     }
-
-    // The 'gameFlowContextGroup' shared_ptr goes out of scope here.
-    // This generates the ASM cleanup code (140250721 - 140250745).
 }
 
 
@@ -2227,105 +1371,43 @@ void UDBDGameInstance::DBD_GotoSplashScreen(bool showDefaultDialogueOnSplashScre
 
 void UDBDGameInstance::DBD_LeaveMatch()
 {
-    // Retrieve the GameFlowContextGroup from the context system via shared pointer logic
-    /* UNDEFINED ELEMENT: std::shared_ptr access logic inferred from disassembly */
-    auto GameFlowContext = this->_contextSystem->m_GameFlowContextGroup;
+    UGameFlowContextSystem* contextSystem = this->_contextSystem;
+    std::shared_ptr<CTX::ContextGroup> gameFlowContextGroup = contextSystem->m_GameFlowContextGroup;
 
-    // Check the array size of the GameFlow context.
-    // The disassembly explicitly calls Scaleform::GFx::AS3::VectorBase<long>::GetArraySize on the internal pointer.
-    /* UNDEFINED ELEMENT: Middleware function call */
-    uint32_t ContextArraySize = Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(GameFlowContext._Ptr);
-
-    // Logic Gate: Proceed only if the context array size is 3 or 5
-    if (ContextArraySize == 3 || ContextArraySize == 5)
+    if (Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(gameFlowContextGroup.get()) == 3 ||
+        Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(gameFlowContextGroup.get()) == 5)
     {
-        // Retrieve the local DeadByDaylight Player Controller
-        class ADBDPlayerController* LocalPC = this->GetLocalDBDPlayerController();
-
-        // Validate the Player Controller
-        if (LocalPC)
+        ADBDPlayerController* LocalPC = Cast<ADBDPlayerController>(this->GetLocalDBDPlayerController());
+        if (IsValid(LocalPC) == true && LocalPC->IsActorBeingDestroyed() == false && IsValid(LocalPC) == true)
         {
-            // Verify the class type matches ADBDPlayerController (via GetPrivateStaticClass)
-            // and perform low-level validity checks (GUObjectArray check in asm corresponds to IsValid())
-            if (LocalPC->IsValidLowLevel())
+            UWorld* World = this->GetWorld();
+            if (IsValid(World) == true)
             {
-                // Explicit check for the bActorIsBeingDestroyed bitfield flag (Offset 0x140, Bit 0x4)
-                if (LocalPC->bActorIsBeingDestroyed == false)
+                ADBDPlayerState* LocalPS = this->GetLocalPlayerState();
+                if (IsValid(LocalPS) == true && LocalPS->IsActorBeingDestroyed() == false && IsValid(LocalPS) == true)
                 {
-                    // Retrieve the Player State
-                    class ADBDPlayerState* LocalPS = this->GetLocalPlayerState();
-
-                    // Validate the Player State (Null check, Low-Level Valid check, and Destruction check)
-                    if (LocalPS && LocalPS->IsValidLowLevel())
-                    {
-                        if (LocalPS->bActorIsBeingDestroyed == false)
-                        {
-                            // Mark the local player state as having left the match
-                            LocalPS->Local_SetAsLeftMatch();
-                        }
-                    }
-
-                    // Notify the server that the player is leaving
-                    LocalPC->Server_LeaveGame();
-
-                    // Handle client-side game ending logic
-                    LocalPC->Client_GameEnded();
-
-                    // Check the NetMode via the World
-                    // The disassembly calls vtable offset 0x108 (Decimal 33). In UObject/UGameInstance, this resolves to GetWorld().
-                    /* UNDEFINED VTABLE: Offset 0x108 resolved contextually to GetWorld() */
-                    UWorld* World = this->GetWorld();
-                    if (World)
-                    {
-                        // Check if we are running as a Listen Server (NM_ListenServer == 2)
-                        if (World->InternalGetNetMode() == ENetMode::NM_ListenServer)
-                        {
-                            // If listen server, force end the game with Reason=1
-                            LocalPC->Server_EndGame(true);
-                        }
-                    }
-
-                    // Trigger the Round Over event
-                    this->OnGameRoundOver();
+                    LocalPS->Local_SetAsLeftMatch();
                 }
+
+                LocalPC->Server_LeaveGame();
+                LocalPC->Client_GameEnded();
+
+                if (this->GetWorld()->InternalGetNetMode() == ENetMode::NM_ListenServer)
+                {
+                    LocalPC->Server_EndGame(true);
+                }
+
+                this->OnGameRoundOver();
             }
         }
-    }
 
-    // --- Context System Transition Logic ---
-    // The following section handles UI/State transitions using the custom Context System.
-    // It utilizes std::shared_ptr logic heavily in the assembly (checking _Rep and _Use counts).
+        std::shared_ptr<CTX::ContextGroup> overlayContextGroup = this->_contextSystem->m_OverlayContextGroup;
+        overlayContextGroup->RequestContextEnd();
 
-    // 1. Handle Overlay Context
-    if (this->_contextSystem)
-    {
-        auto OverlayContext = this->_contextSystem->m_OverlayContextGroup;
-        if (OverlayContext._Ptr)
-        {
-            // Request the end of the current overlay context
-            /* UNDEFINED ELEMENT: Custom Context System Call */
-            CTX::ContextGroup::RequestContextEnd(OverlayContext._Ptr);
-        }
-    }
+        std::shared_ptr<CTX::ContextGroup> navigationContextGroup = this->_contextSystem->m_NavigationContextGroup;
+        navigationContextGroup->RequestTransition(1, 0, 1);
 
-    // 2. Handle Navigation Context
-    if (this->_contextSystem)
-    {
-        auto NavigationContext = this->_contextSystem->m_NavigationContextGroup;
-        if (NavigationContext._Ptr)
-        {
-            // Request transition for navigation. Arguments: Target=1, Type=0, Unknown=1
-            /* UNDEFINED ELEMENT: Custom Context System Call */
-            CTX::ContextGroup::RequestTransition(NavigationContext._Ptr, 1, 0, 1);
-        }
-    }
-
-    // 3. Handle GameFlow Context (Reusing the shared pointer retrieved at the start)
-    if (GameFlowContext._Ptr)
-    {
-        // Request transition for GameFlow. Arguments: Target=4, Type=2, Unknown=1
-        /* UNDEFINED ELEMENT: Custom Context System Call */
-        CTX::ContextGroup::RequestTransition(GameFlowContext._Ptr, 4, 2, 1);
+        gameFlowContextGroup->RequestTransition(4, 2, 1);
     }
 }
 
@@ -2334,145 +1416,63 @@ void UDBDGameInstance::DBD_LeaveMatch()
 
 void UDBDGameInstance::DBD_LogBloodWebDefinition()
 {
-    // Create a new instance of UDBDBloodWebDefinition.
-    // The disassembly calls GetTransientPackage() to use as the Outer for the new object.
-    // The sequence of 'GetTransientPackage', 'AssertIfInConstructor', and 'StaticConstructObject_Internal' 
-    // corresponds to the standard NewObject<T> implementation.
-    class UDBDBloodWebDefinition* NewBloodWebDefinition = NewObject<UDBDBloodWebDefinition>(GetTransientPackage());
-
-    // Validate that the object was created successfully before using it.
-    if (NewBloodWebDefinition)
-    {
-        // Call the LogToConsole method on the newly created instance.
-        // In the disassembly, this is performed via a tail jump (JMP), passing the new object instance as 'this'.
-        NewBloodWebDefinition->LogToConsole();
-    }
+    UDBDBloodWebDefinition* NewBloodWebDefinition = NewObject<UDBDBloodWebDefinition>(GetTransientPackage());
+    NewBloodWebDefinition->LogToConsole();
 }
 
 
 
 
-void UDBDGameInstance::DBD_PrintAudioConfig()
+void UDBDGameInstance::DBD_PrintAudioConfig() const
 {
-    // Retrieve the Wwise Audio Device singleton
-    // [140250b6d] call FAkAudioDevice::Get
     FAkAudioDevice* AudioDevice = FAkAudioDevice::Get();
-    // Check if the Audio Device is valid
-    // [140250b75] test rax, rax; je 0x140250da9
     if (AudioDevice == nullptr)
     {
         return;
     }
 
-    // --- Part 1: Panning Rule ---
-
-    // Determine the Panning Rule (Headphones vs Speakers)
-    // [140250b86] call FAkAudioDevice::GetPanningRule
-    // [140250b8b] test eax, eax
     const TCHAR* PanningRuleString = TEXT("Headphones");
-
-    // In assembly, 'cmove' (conditional move) is used. 
-    // If GetPanningRule returns a non-zero value, it switches to "Speakers".
-    if (AudioDevice->GetPanningRule() == AkPanningRule::AkPanningRule_Speakers)
+    if (AudioDevice->GetPanningRule() == AkPanningRule_Speakers)
     {
         PanningRuleString = TEXT("Speakers");
     }
 
-    // Format the string for display
-    // [140250baa] call FString::Printf__VA
     FString PanningOutput = FString::Printf(TEXT("Panning Rule: %s"), PanningRuleString);
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, PanningOutput);
 
-    // Print to screen (GEngine->AddOnScreenDebugMessage)
-    // [140250bd0] loads GEngine
-    // [140250baf] loads FColor::Red
-    // [140250bba] loads 5.0f (0x40a00000)
-    if (GEngine)
-    {
-        /* * The decompiler labeled the call at [140250be2] as AddStructReferencedObjectsOrNot.
-         * However, based on the arguments (GEngine, Key=-1, Time=5.0f, Color=Red),
-         * this is strictly GEngine->AddOnScreenDebugMessage.
-         */
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, PanningOutput);
-    }
-
-    // --- Part 2: Speaker Configuration (Channel Count) ---
-
-    // Get the Speaker Configuration struct
-    // [140250bfc] call FAkAudioDevice::GetSpeakerConfiguration
     AkChannelConfig Config;
     AudioDevice->GetSpeakerConfiguration(Config);
 
-    // Print the number of channels (extracting the first byte of the struct)
-    // [140250c01] movzx r8d, byte [rbp+0x18] (Accessing uNumChannels)
     FString NumChannelsOutput = FString::Printf(TEXT("NumChannels: %i"), Config.uNumChannels);
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, NumChannelsOutput);
 
-    // Print to screen
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, NumChannelsOutput);
-    }
-
-    // --- Part 3: Speaker Configuration (Config Type) ---
-
-    // Analyze the raw configuration bits to determine the text label.
-    // [140250c55] mov eax, dword [rbp+0x18] (Load full 4-byte struct)
     uint32 RawConfigValue = *reinterpret_cast<uint32*>(&Config);
-
-    // [140250c5c] shr eax, 0xc (Shift right by 12 bits to isolate specific config flags)
     uint32 ConfigTypeIndex = RawConfigValue >> 12;
 
     const TCHAR* ConfigName = TEXT("None");
-
-    // The assembly performs a series of subtractions/comparisons to switch on the index.
-    // [140250c5f] sub eax, 3; je ... (Checks for Stereo)
     if (ConfigTypeIndex == 3)
     {
-        // [140250d25] "Stereo"
         ConfigName = TEXT("Stereo");
     }
-    // [140250c68] sub eax, 1; je ... (Checks for Mono)
-    // Note: The previous subtraction was 3, so effective check is (Index - 3 - 1) == 0 => Index == 4
     else if (ConfigTypeIndex == 4)
     {
-        // [140250d01] "Mono"
         ConfigName = TEXT("Mono");
     }
-    // [140250c6d] sub eax, 0x60b; je ... 
-    // Effective check: Index - 4 - 0x60b == 0 => Index == 0x60F
     else if (ConfigTypeIndex == 0x60F)
     {
-        // [140250cdd] Loads data_1428f7aa8
-        // Based on string length (8 bytes/4 WCHARS) and context, this is likely "5.1"
-        /* UNDEFINED ELEMENT: String at data_1428f7aa8 (Likely "5.1") */
         ConfigName = TEXT("5.1");
     }
-    // [140250c76] cmp eax, 0x30
-    // Effective check: (Index - 0x60F) == 0x30 => Index == 0x63F
     else if (ConfigTypeIndex == 0x63F)
     {
-        // [140250cb9] Loads data_1428f7be8
-        // Based on string length (8 bytes/4 WCHARS) and context, this is likely "7.1"
-        /* UNDEFINED ELEMENT: String at data_1428f7be8 (Likely "7.1") */
         ConfigName = TEXT("7.1");
     }
     else
     {
-        // [140250c94] "None"
         ConfigName = TEXT("None");
     }
 
-    // Format the final config string
-    // [140250d53] call FString::Printf__VA
     FString ConfigOutput = FString::Printf(TEXT("Config: %s"), ConfigName);
-
-    // Print to screen
-    if (GEngine)
-    {
-        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, ConfigOutput);
-    }
-
-    // [140250da9] Function epilogue and memory cleanup
-    // Note: FString logic in C++ automatically handles the FMemory::Free calls seen in ASM.
+    GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, ConfigOutput);
 }
 
 
@@ -2480,47 +1480,20 @@ void UDBDGameInstance::DBD_PrintAudioConfig()
 
 void UDBDGameInstance::DBD_RemoveRitual(FName toRemove)
 {
-    // 1. Retrieve the local player state.
-    // "GetLocalPlayerState" is likely a helper function within UDBDGameInstance.
-    ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
-    // 2. Null check for the PlayerState.
-    // ASM: test rax, rax; je 0x140250e44
-    if (LocalPlayerState == nullptr)
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
+    if (PlayerState == nullptr)
     {
         return;
     }
 
-    // 3. Validation Logic.
-    // The disassembly performs a complex check involving the Global Object Array (GUObjectArray)
-    // and a specific bitfield in the Actor.
-    //
-    // Check A: Checks the 'PendingKill' flag in the Global Object Array (IsPendingKill()).
-    // ASM: Checks GUObjectArray.ObjObjects[InternalIndex] flags >> 0x1d & 1.
-    //
-    // Check B: Checks the 'bActorIsBeingDestroyed' bitfield at offset 0x140.
-    // ASM: test byte [r8+0x140], 0x4
-    // Looking at the provided image (union at 0x140):
-    // 0x1: bAutoDestroyWhenFinished
-    // 0x2: bCanBeDamaged
-    // 0x4: bActorIsBeingDestroyed <--- Matches 0x4
-
-    if (LocalPlayerState->IsPendingKill() || LocalPlayerState->bActorIsBeingDestroyed)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    /* Note: The disassembly repeats the IsPendingKill check here (ASM lines 140250e19 - 140250e2c).
-       This is likely a compiler artifact from inlining 'IsValid' logic multiple times
-       or a redundant safety check. In clean C++, the check above suffices.
-    */
-
-    // 4. Access the RitualHandler and perform the action.
-    // ASM: mov rcx, qword [r8+0x778] -> Accesses member at 0x778
-    // ASM: call URitualHandlerComponent::DismissRitual
-    // We assume offset 0x778 corresponds to the 'RitualHandler' component in ADBDPlayerState.
-    if (LocalPlayerState->RitualHandler)
+    if (PlayerState->IsPendingKill() == false)
     {
-        LocalPlayerState->RitualHandler->DismissRitual(toRemove);
+        PlayerState->RitualHandler->DismissRitual(toRemove);
     }
 }
 
@@ -2529,132 +1502,63 @@ void UDBDGameInstance::DBD_RemoveRitual(FName toRemove)
 
 void UDBDGameInstance::DBD_ResetAllRituals()
 {
-    // 1. Retrieve the local player state.
-    // ASM: call UDBDGameInstance::GetLocalPlayerState
-    ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
-    // 2. Null check for the PlayerState.
-    // ASM: test rax, rax; je 0x140250ed3
-    if (LocalPlayerState == nullptr)
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
+    if (PlayerState == nullptr)
     {
         return;
     }
 
-    // 3. Validation Logic.
-    // Like the previous function, this checks the Global Object Array for the 'PendingKill' flag
-    // and checks the specific 'bActorIsBeingDestroyed' bit in the actor's bitfield.
-    //
-    // ASM: Checks GUObjectArray.ObjObjects[InternalIndex] flags
-    // ASM: test byte [r8+0x140], 0x4 (Checks bActorIsBeingDestroyed)
-    if (LocalPlayerState->IsPendingKill() || LocalPlayerState->bActorIsBeingDestroyed)
+    if (PlayerState->IsPendingKill() == true || PlayerState->IsActorBeingDestroyed() == true)
     {
         return;
     }
 
-    // 4. Access the RitualHandler and call ResetRituals.
-    // ASM: mov rcx, qword [r8+0x778] -> Accesses RitualHandler pointer
-    // ASM: jmp URitualHandlerComponent::ResetRituals -> Tail call optimization
-    //
-    // The compiler generated a 'jmp' (Tail Call) because this is the last operation 
-    // in the function and the stack frame was already cleaned up.
-    if (LocalPlayerState->RitualHandler)
+    if (PlayerState->IsPendingKill() == false)
     {
-        LocalPlayerState->RitualHandler->ResetRituals();
+        PlayerState->RitualHandler->ResetRituals();
     }
 }
 
 
 
 
-void UDBDGameInstance::DBD_ResetCurrentUserStat(FName statName, uint8 andUpload)
+void UDBDGameInstance::DBD_ResetCurrentUserStat(FName statName, bool andUpload)
 {
-    // 1. Retrieve the Local Player at index 0.
-    // ASM: xor edx, edx (0) -> call UGameInstance::GetLocalPlayerByIndex
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-
-    // 2. Validation Logic.
-    // The code checks if the pointer is null, and then validates the object 
-    // against the Global Object Array (GUObjectArray) to ensure it is not marked for destruction.
-    //
-    // ASM: test rax, rax; je ...
-    // ASM: Checks GUObjectArray.ObjObjects[InternalIndex] flags (PendingKill check)
-    if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill())
+    if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill() == true)
     {
         return;
     }
 
-    // 3. Access PlayerProfileDAL and perform the reset.
-    // ASM: mov rcx, qword [rbx+0x120] -> Access member at offset 0x120
-    // ASM: call UPlayerProfileDAL::ResetCurrentPlayerStat
-    // We assume offset 0x120 corresponds to 'PlayerProfileDAL' in UDBDGameInstance.
-    if (this->PlayerProfileDAL)
-    {
-        // Note: The disassembly passes 'andUpload' (r8b/dil) as the second argument to the DAL function.
-        this->PlayerProfileDAL->ResetCurrentPlayerStat(statName, andUpload);
-    }
+    this->PlayerProfileDAL->ResetCurrentPlayerStat(statName, andUpload);
 }
 
 
 
 
-void UDBDGameInstance::DBD_ResetCurrentUserStats(uint8 andUpload, uint8 andUpdateData)
+void UDBDGameInstance::DBD_ResetCurrentUserStats(bool andUpload, bool andUpdateData)
 {
-    // 1. Retrieve the Local Player at index 0.
-    // ASM: call UGameInstance::GetLocalPlayerByIndex
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-
-    // 2. Validate Local Player.
-    // ASM: test rax, rax ... checks GUObjectArray for PendingKill
-    if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill())
+    if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill() == true)
     {
         return;
     }
 
-    // 3. Get the Preferred Unique Net ID.
-    // ASM: call ULocalPlayer::GetPreferredUniqueNetId
-    // The disassembly shows significant overhead here (ReferenceController, SharedReferenceCount). 
-    // This is the raw assembly representation of managing a TSharedPtr. 
-    // In C++, the TSharedPtr destructor (RAII) handles the cleanup logic seen at the end of the ASM (1402510cf).
     TSharedPtr<const FUniqueNetId> UniqueNetId = LocalPlayer->GetPreferredUniqueNetId();
+    this->PlayerProfileDAL->ResetCurrentPlayerStats(UniqueNetId.ToSharedRef(), 1, andUpload);
 
-    // 4. Call PlayerProfileDAL->ResetCurrentPlayerStats.
-    // ASM: mov r8d, 0x1 (3rd arg)
-    // ASM: movzx r9d, r15b (4th arg, which is 'andUpload')
-    // ASM: lea rdx, [var_28] (Pointer to the TSharedPtr)
-    if (this->PlayerProfileDAL)
-    {
-        // Note: The function signature appears to take the UniqueId, a boolean/flag (1), and the upload flag.
-        this->PlayerProfileDAL->ResetCurrentPlayerStats(UniqueNetId, true, andUpload);
-    }
-
-    // 5. Retrieve and Cast the Player Controller.
-    // ASM: mov rdi, qword [rbp+0x30] (LocalPlayer->PlayerController)
     APlayerController* PlayerController = LocalPlayer->PlayerController;
     if (PlayerController)
     {
-        // 6. Perform Safe Cast to ADBDPlayerControllerBase.
-        // ASM: call ADBDPlayerControllerBase::GetPrivateStaticClass
-        // ASM: Checks ClassTreeIndex logic. This is the compiled result of Cast<T>() or IsA().
         ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(PlayerController);
-
-        // 7. Validate the DBDController.
-        // ASM: checks GUObjectArray (PendingKill)
-        // ASM: test byte [rdi+0x140], 0x4 (bActorIsBeingDestroyed)
-        if (DBDController 
-         && DBDController->IsPendingKill() == false 
-         && DBDController->bActorIsBeingDestroyed == false)
+        if (IsValid(DBDController) == true && DBDController->IsActorBeingDestroyed() == false && IsValid(DBDController) == true)
         {
-            // 8. Conditional Update.
-            // ASM: test r12b, r12b (andUpdateData)
             if (andUpdateData != 0)
             {
-                // ASM: call ADBDPlayerControllerBase::Local_LoadProfileStats
                 DBDController->Local_LoadProfileStats();
             }
         }
     }
-
-    // End of scope: UniqueNetId (TSharedPtr) is automatically destroyed here.
-    // ASM lines 1402510cf - 1402510ee handle the decrement of ReferenceController and deletion if count == 0.
 }
 
 
@@ -2662,46 +1566,15 @@ void UDBDGameInstance::DBD_ResetCurrentUserStats(uint8 andUpload, uint8 andUpdat
 
 void UDBDGameInstance::DBD_ResetInventory()
 {
-    // 1. Retrieve the Local Player State.
-    // Note: GetLocalPlayerState appears to be a helper method within this class.
-    class APlayerState* LocalPlayerState = this->GetLocalPlayerState();
-
-    // 2. Retrieve the saved profile data for the specific player state.
-    // This returns a pointer to the FCharacterSavedProfileData structure.
-    struct FCharacterSavedProfileData* SavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(LocalPlayerState);
-    // 3. Validate the profile data pointer. 
-    // If the data is null, we cannot proceed with resetting the inventory.
+    ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
+    FCharacterSavedProfileData* SavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(LocalPlayerState);
     if (SavedProfileData == nullptr)
     {
         return;
     }
 
-    // 4. Construct the removal predicate.
-    // The disassembly (140251137 - 14025115c) sets up a TFunction/Lambda structure.
-    // It allocates memory and sets a VTable (UE4Function_Private::TFunction...::vftable).
-    // It references a specific function pointer for the logic: 'Scaleform::GFx::AS2::AvmButton::ActsAsButton'.
-
-    // /* UNDEFINED VTABLE */ - The specific TFunction VTable is handled by the compiler's lambda generation.
-    auto InventoryRemovalPredicate = [&](/* Parameters unknown, likely const FName& or similar */ void* Item) -> bool
-        {
-            /* UNDEFINED ELEMENT */
-            // The logic here calls the function at address 14025115c.
-            // The decompiler labels this: Scaleform::GFx::AS2::AvmButton::ActsAsButton
-            // This is likely a boolean predicate returning 'true' to ensure all items are removed.
-            return true;
-        };
-
-    // 5. Remove inventory items using the predicate.
-    // The constructed TFunction (referencing the lambda above) is passed here.
-    SavedProfileData->RemoveAllInventoryNamed(InventoryRemovalPredicate);
-
-    // 6. Save the full profile via the Player Data Facade.
-    // Accessing member variable _playerDataFacade at offset 0x3c0.
-    if (this->_playerDataFacade)
-    {
-        // 14025117e: SaveFullProfile is called with a second argument of 0 (likely false/SyncMode).
-        this->_playerDataFacade->SaveFullProfile(false);
-    }
+    SavedProfileData->RemoveAllInventoryNamed([](FName) { return true; });
+    this->_playerDataFacade->SaveFullProfile(false);
 }
 
 
@@ -2709,58 +1582,30 @@ void UDBDGameInstance::DBD_ResetInventory()
 
 void UDBDGameInstance::DBD_SendFriendInvite()
 {
-    // 1. Initialize the subsystem name to None.
-    // ASM: xor ebx, ebx (sets to 0/NAME_None)
     FName SubsystemName = NAME_None;
-
-    // 2. Retrieve the static OnlineSubsystem instance.
-    // ASM: call IOnlineSubsystem::Get
     IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get(SubsystemName);
-    // 3. Validate the subsystem.
     if (OnlineSubsystem == nullptr)
     {
         return;
     }
 
-    // 4. Validate _persistentData.
-    // First, check if the pointer itself is null.
     if (this->_persistentData == nullptr)
     {
         return;
     }
 
-    // 5. Perform Low-Level Validity Check on _persistentData.
-    // ASM (1402511da - 1402511fd): Checks the InternalIndex against GUObjectArray 
-    // to ensure the object is not unreachable or pending kill.
-    if (this->_persistentData->IsValidLowLevel() == false)
+    if (this->_persistentData->IsPendingKill() == true)
     {
         return;
     }
 
-    // 6. Retrieve the External UI Interface.
-    // ASM: call qword [rax+0x60] (VTable offset 96)
-    // Based on the subsequent call signature, this is GetExternalUIInterface.
     IOnlineExternalUIPtr ExternalUIInterface = OnlineSubsystem->GetExternalUIInterface();
-
-    // 7. Check if the interface is valid (TSharedPtr check).
     if (ExternalUIInterface.IsValid())
     {
-        // 8. Retrieve necessary data for the invite.
         UOnlineSystemHandler* OnlineSystemHandler = this->GetOnlineSystemHandler();
         ULocalPlayer* LocalPlayer = this->GetLocalPlayer();
-
-        // 9. Open the Invite UI.
-        // ASM: call qword [rdi+0x18] (VTable offset 24)
-        // Arguments passed: 
-        //   EDX: LocalPlayer->ControllerId (int32)
-        //   R8:  OnlineSystemHandler->_sessionName (FName)
-        // This matches the signature of ShowInviteUI.
         ExternalUIInterface->ShowInviteUI(LocalPlayer->ControllerId, OnlineSystemHandler->_sessionName);
     }
-
-    // 10. TSharedPtr Destructor.
-    // ASM (14025124e - 140251289): The destructor for ExternalUIInterface is called here 
-    // automatically as the variable goes out of scope, handling reference decrements.
 }
 
 
@@ -2768,33 +1613,10 @@ void UDBDGameInstance::DBD_SendFriendInvite()
 
 void UDBDGameInstance::DBD_SetBonusEventsDate(FString dateString)
 {
-    // 1. Initialize a default DateTime (0001.01.01-00:00:00).
-    // ASM: FDateTime constructor call at 1402512db
-    FDateTime ParsedDate = FDateTime(1, 1, 1, 0, 0, 0, 0);
-
-    // 2. Parse the input string into the DateTime struct.
-    // ASM: FDateTime::ParseIso8601
-    // Note: ParseIso8601 takes the string (buffer) and an output DateTime reference.
+    FDateTime ParsedDate(1, 1, 1, 0, 0, 0, 0);
     FDateTime::ParseIso8601(*dateString, ParsedDate);
-
-    // 3. Retrieve Bonus Points Events from Design Tunables.
-    // ASM: UDBDDesignTunables::GetBonusPointsEvents
-    // The result is returned by value (temp array) and assigned to the member variable.
-    if (this->DesignTunables)
-    {
-        // The assignment operator (=) copies the data to this->BonusPointsEvents.
-        // The temporary array returned by GetBonusPointsEvents is then destructed 
-        // (represented by the loop checking offsets 0x30, 0x20, 0x08 in the disassembly).
-        this->BonusPointsEvents = this->DesignTunables->GetBonusPointsEvents(ParsedDate);
-    }
-
-    // 4. Update the request flag.
-    // ASM: mov byte [rbp+0x228], 0x0
+    this->BonusPointsEvents = this->DesignTunables->GetBonusPointsEvents(ParsedDate);
     this->ShouldRequestBonusPointsEvents = false;
-
-    // 5. Implicit Destructor for dateString.
-    // ASM: 14025139b call FMemory::Free
-    // As 'dateString' goes out of scope, its internal data buffer is freed.
 }
 
 
@@ -2862,80 +1684,23 @@ void UDBDGameInstance::DBD_SetStatsUploadEnabled(bool enabled)
 
 void UDBDGameInstance::DBD_StartQuickPlay()
 {
-    // Access the Context System
-    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
+    UGameFlowContextSystem* contextSystem = this->_contextSystem;
+    std::shared_ptr<CTX::ContextGroup> gameFlowContextGroup = contextSystem->m_GameFlowContextGroup;
 
-    // Access m_GameFlowContextGroup.
-    // In the disassembly, a copy of the shared_ptr is created (reference count incremented: lock inc dword [rdi+0x8]).
-    // accessing _Ptr directly suggests we are getting the raw pointer from the shared_ptr.
-    std::shared_ptr<CTX::ContextGroup> GameFlowContextGroup = ContextSystem->m_GameFlowContextGroup;
-    // Check if the Context Group is valid
-    if (GameFlowContextGroup == nullptr)
+    if (Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(gameFlowContextGroup.get()) == 14 ||
+        Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(gameFlowContextGroup.get()) == 1)
     {
-        return;
+        std::shared_ptr<CTX::ContextGroup> overlayContextGroup = this->_contextSystem->m_OverlayContextGroup;
+        overlayContextGroup->RequestContextEnd();
+
+        std::shared_ptr<CTX::ContextGroup> systemPromptsContextGroup = this->_contextSystem->m_SystemPromptsContextGroup;
+        systemPromptsContextGroup->RequestContextEnd();
+
+        gameFlowContextGroup->RequestTransition(1, 0, 1);
+
+        std::shared_ptr<CTX::ContextGroup> navigationContextGroup = this->_contextSystem->m_NavigationContextGroup;
+        navigationContextGroup->RequestTransition(2, 0x47, 1);
     }
-
-    // Check the size of the array within the Context Group.
-    // /* UNDEFINED ELEMENT */ - Scaleform function call.
-    uint32_t ArraySize = Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(GameFlowContextGroup.get());
-
-    // The disassembly performs a specific check logic:
-    // It checks if size is 14. If not, it calls GetArraySize again and checks if it is 1.
-    bool bShouldProceed = false;
-
-    if (ArraySize == 14)
-    {
-        bShouldProceed = true;
-    }
-    else
-    {
-        // /* UNDEFINED ELEMENT */
-        if (Scaleform::GFx::AS3::VectorBase<long>::GetArraySize(GameFlowContextGroup.get()) == 1)
-        {
-            bShouldProceed = true;
-        }
-    }
-
-    if (bShouldProceed)
-    {
-        // --- Handle Overlay Context ---
-        UGameFlowContextSystem* LocalContextSystem = this->_contextSystem;
-        std::shared_ptr<CTX::ContextGroup> OverlayContextGroup = LocalContextSystem->m_OverlayContextGroup;
-        if (OverlayContextGroup)
-        {
-            // Request the end of the current context.
-            // The function returns a shared_ptr (TaskHandle) which is immediately destructed in the ASM (lock xadd ... _Uses).
-            // /* UNDEFINED ELEMENT */
-            CTX::ContextGroup::RequestContextEnd(OverlayContextGroup.get());
-        }
-
-        // --- Handle System Prompts Context ---
-        std::shared_ptr<CTX::ContextGroup> SystemPromptsContextGroup = LocalContextSystem->m_SystemPromptsContextGroup;
-        if (SystemPromptsContextGroup)
-        {
-            // /* UNDEFINED ELEMENT */
-            CTX::ContextGroup::RequestContextEnd(SystemPromptsContextGroup.get());
-        }
-
-        // --- Handle Game Flow Transition ---
-        // Request a transition on the GameFlowContextGroup (stored in r12 in ASM).
-        // Arguments: ContextPtr, TransitionID (1), Payload (0), UnknownFlag (1).
-        // /* UNDEFINED ELEMENT */
-        CTX::ContextGroup::RequestTransition(GameFlowContextGroup.get(), 1, 0, 1);
-
-        // --- Handle Navigation Context ---
-        std::shared_ptr<CTX::ContextGroup> NavigationContextGroup = LocalContextSystem->m_NavigationContextGroup;
-        if (NavigationContextGroup)
-        {
-            // Request a transition on the NavigationContextGroup.
-            // Arguments: ContextPtr, TransitionID (2), Payload (0x47 = 71), UnknownFlag (1).
-            // /* UNDEFINED ELEMENT */
-            CTX::ContextGroup::RequestTransition(NavigationContextGroup.get(), 2, 0x47, 1);
-        }
-    }
-
-    // Local shared_ptr variables (GameFlowContextGroup, OverlayContextGroup, etc.) go out of scope here.
-    // The compiler generates the code to decrement the reference counts (_Uses, _Weaks) and delete if necessary.
 }
 
 
@@ -2970,30 +1735,14 @@ void UDBDGameInstance::DBD_TestRegion()
 
 void UDBDGameInstance::DBD_TestSaveFile(FString name)
 {
-    // Calculate the absolute path for the long JSON test file.
-    // The assembly constructs this by concatenating the save directory with the filename.
     FString LongFileName = FPaths::GameSavedDir() + TEXT("Test/LongJson.txt");
 
     FString JsonString;
-
-    // Convert the local player's persistent data to a verbose JSON string.
-    // The 3rd argument '0' likely represents a flag or indentation level.
-    /* UNDEFINED ELEMENT */
-    DBDSaveUtils::DBDPersistentDataToJsonString(this->_persistentData->_localPlayerPersistentData.SavedData, JsonString, 0);
-
-    // Save the verbose JSON string to the file.
-    // EncodingOptions::AutoDetect (0) is used.
+    DBDSaveUtils::DBDPersistentDataToJsonString(&this->_persistentData->_localPlayerPersistentData.SavedData, JsonString, 0);
     FFileHelper::SaveStringToFile(JsonString, *LongFileName, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get());
 
-    // Calculate the absolute path for the short (condensed) JSON test file.
     FString ShortFileName = FPaths::GameSavedDir() + TEXT("Test/ShortJson.txt");
-
-    // Convert the local player's persistent data to a condensed JSON string.
-    // This call reuses the 'JsonString' variable.
-    /* UNDEFINED ELEMENT */
-    DBDSaveUtils::DBDPersistentDataToJsonStringCondensed(this->_persistentData->_localPlayerPersistentData.SavedData, JsonString);
-
-    // Save the condensed JSON string to the file.
+    DBDSaveUtils::DBDPersistentDataToJsonStringCondensed(&this->_persistentData->_localPlayerPersistentData.SavedData, JsonString);
     FFileHelper::SaveStringToFile(JsonString, *ShortFileName, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get());
 }
 
@@ -3015,24 +1764,13 @@ void UDBDGameInstance::DBD_TestTickedDiceRoll(float BaseProbability, float ticks
 
 void UDBDGameInstance::DBD_ToggleOnlineRole()
 {
-    /* UNDEFINED ELEMENT */
     ADBDPlayerState* LocalPlayerState = this->GetLocalPlayerState();
-
-    // The assembly performs explicit checks against the Global Unreal Object Array (GUObjectArray)
-    // and internal flags (PendingKill/Unreachable). In C++, this is equivalent to IsValid().
-    if (IsValid(LocalPlayerState) == false)
+    if (IsValid(LocalPlayerState) == false || LocalPlayerState->IsActorBeingDestroyed() == true || IsValid(LocalPlayerState) == false)
     {
         return;
     }
 
-    // Toggle logic: 
-    // If GameRole is 1, (1 == 1) is true (1), + 1 = 2.
-    // If GameRole is 2, (2 == 1) is false (0), + 1 = 1.
-    // This switches the role between 1 and 2.
     EPlayerRole NewRole = (LocalPlayerState->GameRole == EPlayerRole::VE_Slasher) ? EPlayerRole::VE_Camper : EPlayerRole::VE_Slasher;
-
-    // Perform the server call to update the role.
-    /* UNDEFINED ELEMENT */
     LocalPlayerState->Server_SetGameRole(NewRole);
 }
 
@@ -3076,20 +1814,11 @@ void UDBDGameInstance::EndAuthentication()
 
 void UDBDGameInstance::FinalNetworkConnectionCheck()
 {
-    // Check if the current status is NOT "NoNetworkConnection".
-    // If we think we might be connected (or in any state other than explicitly no network),
-    // we verify it against the platform using the OnlinePresence plugin.
     if (this->_ConnectionStatus != EOnlineServerConnectionStatus::Type::NoNetworkConnection)
     {
-        // Load the OnlinePresence module interface.
-        /* UNDEFINED ELEMENT */
-        IOnlinePresencePlugin* OnlinePresence = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>("OnlinePresence");
-
-        // Check if the platform reports we are actually connected AND the local profile is signed in.
-        // We use the virtual function IsConnected() (Offset 0xA0).
-        if (OnlinePresence->IsConnected() && this->IsMainProfileSignedIn(true))
+        IOnlinePresencePlugin& OnlinePresence = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName(TEXT("OnlinePresence")));
+        if (OnlinePresence.IsConnected() && this->IsMainProfileSignedIn(true))
         {
-            // If we are detected as online by the platform, log a warning and force the internal status to Connected.
             UE_LOG(GameFlow, Warning, TEXT("FinalNetworkConnectionCheck: we are somehow still connected to a network. Reset Connection status from %d to %d"),
                 (int32)this->_ConnectionStatus, (int32)EOnlineServerConnectionStatus::Type::Connected);
 
@@ -3098,78 +1827,45 @@ void UDBDGameInstance::FinalNetworkConnectionCheck()
         }
     }
 
-    // Fallback/Cleanup path:
-    // If we were already disconnected (Status == NoNetworkConnection) or the actual platform connection check failed.
     this->_initializedFromCloud = false;
-
     this->ShowNetworkErrorPrompt();
-
     UE_LOG(GameFlow, Verbose, TEXT("vvv OnLeavingOnlineMultiplayer vvv"));
 }
 
 
 
 
-void UDBDGameInstance::FireSoundEvent(AActor* instigator, const FVector* location, uint8_t shouldTrack, float audibleRange, ADBDPlayer* instigatingPlayer, uint8_t isQuickAction)
+void UDBDGameInstance::FireSoundEvent(AActor* instigator, const FVector& location, bool shouldTrack, float audibleRange, ADBDPlayer* instigatingPlayer, bool isQuickAction)
 {
     float finalAudibleRange = audibleRange;
 
-    // Check if the instigating player is valid
-    if (instigatingPlayer)
+    if (instigatingPlayer != nullptr)
     {
-        // Based on assembly 14025510f-14025514b:
-        // Checks Global Object Array for PendingKill flag (Bit 29) 
-        // AND checks the bActorIsBeingDestroyed flag (offset 0x140, bit mask 0x4)
-        if (instigatingPlayer->IsPendingKill() == false && instigatingPlayer->bActorIsBeingDestroyed == false)
+        if (instigatingPlayer->IsPendingKill() == false &&
+            instigatingPlayer->IsActorBeingDestroyed() == false &&
+            instigatingPlayer->IsPendingKill() == false &&
+            instigatingPlayer->IsValidImpl() == true)
         {
-            // Call virtual function at offset 0x1070 (defined in _V as IsValidImpl)
-            /* UNDEFINED VTABLE */
-            if (instigatingPlayer->IsValidImpl())
+            UPerkManager* perkManager = instigatingPlayer->GetPerkManager();
+
+            EGameplayModifierType modifierType = EGameplayModifierType::VE_ModifyQuickActionLoudNoiseRange;
+            if (isQuickAction == false)
             {
-                // Access member at 0x7a8 (PerkManager)
-                // Assembly: 140255175 lea rcx, [rbx+0x7a8]; mov rax, [rcx]
-                /* UNDEFINED ELEMENT */
-                UPerkManager* perkManager = instigatingPlayer->PerkManager;
-
-                if (perkManager)
-                {
-                    // Determine the modifier type based on action speed
-                    // 0xA8 = VE_ModifyQuickActionLoudNoiseRange
-                    // 0x54 = VE_ModifyLoudNoiseRangeFromSelf
-                    EGameplayModifierType modifierType = VE_ModifyQuickActionLoudNoiseRange;
-
-                    if (isQuickAction == false)
-                    {
-                        modifierType = VE_ModifyLoudNoiseRangeFromSelf;
-                    }
-
-                    // Call virtual function at offset 0x10 of the PerkManager
-                    // Assembly: 140255193 call UPerkManager::GetMultiplicativeModifierValue
-                    /* UNDEFINED ELEMENT */
-                    float modifierValue = perkManager->GetMultiplicativeModifierValue(modifierType);
-
-                    // Apply the modifier to the range (mulss instruction)
-                    finalAudibleRange = finalAudibleRange * modifierValue;
-                }
+                modifierType = EGameplayModifierType::VE_ModifyLoudNoiseRangeFromSelf;
             }
+
+            float modifierValue = perkManager->GetMultiplicativeModifierValue(modifierType);
+            finalAudibleRange = finalAudibleRange * modifierValue;
         }
     }
 
-    // Access _soundEventSystem at offset 0x3C8
     if (this->_soundEventSystem == nullptr)
     {
         return;
     }
 
-    // Create a local copy of the location vector (Assembly 1402551d0 - 1402551dc)
-    FVector locationCopy;
-    locationCopy.X = location->X;
-    locationCopy.Y = location->Y;
-    locationCopy.Z = location->Z;
-
-    // Forward the event to the Sound Event System
-    /* UNDEFINED ELEMENT */
-    this->_soundEventSystem->FireSoundEvent(instigator, &locationCopy, shouldTrack, finalAudibleRange);
+    FVector locationCopy = location;
+    this->_soundEventSystem->FireSoundEvent(instigator, locationCopy, shouldTrack, finalAudibleRange);
 }
 
 
@@ -3177,13 +1873,7 @@ void UDBDGameInstance::FireSoundEvent(AActor* instigator, const FVector* locatio
 
 void UDBDGameInstance::ForceCloseGame()
 {
-    // Access the global Slate Application instance and close all windows immediately
-    // Assembly 140255200: Loads the CurrentApplication global pointer
-    // Assembly 140255207: Tail call jump to CloseAllWindowsImmediately
-    if (FSlateApplication::IsInitialized())
-    {
-        FSlateApplication::Get().CloseAllWindowsImmediately();
-    }
+    FSlateApplication::Get().CloseAllWindowsImmediately();
 }
 
 
@@ -3237,20 +1927,10 @@ AActor* UDBDGameInstance::GenerateLighting(FName mapTheme)
 
 UDBDAuthentication* UDBDGameInstance::GetAuthentication()
 {
-    // Check if the current authentication object is null or invalid (e.g. marked as Unreachable/Garbage Collected).
-    // The disassembly explicitly checks the GUObjectArray flags (bit 29: RF_Unreachable), which corresponds 
-    // to the standard IsValid() check in Unreal Engine.
-    if (this->_auth == nullptr || IsValid(this->_auth) == false)
+    if (IsValid(this->_auth) == false)
     {
-        // Define the name for the new object.
         FName AuthName = FName("authentication");
-
-        // Create a new instance of UDBDAuthentication.
-        // The disassembly calls StaticConstructObject_Internal, which is the backend for NewObject.
         this->_auth = NewObject<UDBDAuthentication>(this, UDBDAuthentication::StaticClass(), AuthName);
-
-        // Initialize the new authentication object, passing the current GameInstance as the owner/context.
-        /* UNDEFINED ELEMENT */
         this->_auth->Initialize(this);
     }
 
@@ -3260,24 +1940,15 @@ UDBDAuthentication* UDBDGameInstance::GetAuthentication()
 
 
 
-FBloodWebPersistentData* UDBDGameInstance::GetBloodWebData()
+FBloodWebPersistentData* UDBDGameInstance::GetBloodWebData() const
 {
-    // Retrieve the state of the local player.
-    // The result is passed as an argument to the next function call.
-    /* UNDEFINED ELEMENT */
-    class APlayerState* PlayerState = this->GetLocalPlayerState();
-
-    // Get the character's saved profile data based on the retrieved player state.
-    /* UNDEFINED ELEMENT */
-    struct FCharacterSavedProfileData* SavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(PlayerState);
-    // Check if the profile data was successfully retrieved.
+    ADBDPlayerState* PlayerState = this->GetLocalPlayerState();
+    FCharacterSavedProfileData* SavedProfileData = this->GetCharacterSavedProfileDataForPlayerState(PlayerState);
     if (SavedProfileData == nullptr)
     {
         return nullptr;
     }
 
-    // Return the pointer to the BloodWebData member within the saved profile data struct.
-    // The disassembly performs an addition (add rax, 0x20) to the base pointer to access this member.
     return &SavedProfileData->BloodWebData;
 }
 
@@ -3286,15 +1957,9 @@ FBloodWebPersistentData* UDBDGameInstance::GetBloodWebData()
 
 UBloodwebManager* UDBDGameInstance::GetBloodWebManager()
 {
-    // Check if the current BloodwebManager is null or if the object is invalid (marked as Unreachable/Garbage Collected).
-    // The disassembly checks the GUObjectArray flags directly, which corresponds to the standard IsValid() check.
-    if (this->BloodwebManager == nullptr || IsValid(this->BloodwebManager) == false)
+    if (IsValid(this->BloodwebManager) == false)
     {
-        // Define the name for the new manager instance.
         FName ManagerName = FName("BloodwebManager");
-
-        // Create a new UBloodwebManager instance.
-        // The disassembly invokes StaticConstructObject_Internal, which is the backend for NewObject.
         this->BloodwebManager = NewObject<UBloodwebManager>(this, UBloodwebManager::StaticClass(), ManagerName);
     }
 
@@ -3330,53 +1995,24 @@ FName UDBDGameInstance::GetCharacterDefaultItem(int32 inCharacterIndex)
 
 
 
-FCharacterSavedProfileData* UDBDGameInstance::GetCharacterSavedProfileDataForPlayerState(const class UDBDGameInstance* this, class ADBDPlayerState* playerState)
+FCharacterSavedProfileData* UDBDGameInstance::GetCharacterSavedProfileDataForPlayerState(const ADBDPlayerState* playerState) const
 {
-    // Check if the playerState pointer is null
-    if (playerState == nullptr)
+    if (IsValid(playerState) == false || playerState->IsActorBeingDestroyed() == true || IsValid(playerState) == false)
     {
         return nullptr;
     }
 
-    // Check if the Object is valid within the global object array (GUObjectArray).
-    // The disassembly checks the internal index against the number of elements and the validity flags.
-    // In Unreal Engine, this logic is encapsulated in IsValidLowLevel() or IsValid().
-    if (playerState->IsValidLowLevel() == false)
-    {
-        return nullptr;
-    }
-
-    // Check specific bit flag at offset 0x140.
-    // According to the provided structure image and disassembly (test byte [rdi+0x140], 0x4),
-    // 0x4 corresponds to the 3rd bit field: bActorIsBeingDestroyed.
-    if (playerState->bActorIsBeingDestroyed)
-    {
-        return nullptr;
-    }
-
-    // Retrieve the persistent data for the local player
-    struct FPlayerPersistentData* persistentData = this->GetLocalPlayerPersistentData();
-    // Verify if persistent data exists
+    FPlayerPersistentData* persistentData = this->GetLocalPlayerPersistentData();
     if (persistentData == nullptr)
     {
         return nullptr;
     }
 
-    // Get the current character ID from the player state
-    int32_t characterId = playerState->GetCurrentCharacterID();
-    // Ensure the ID is valid (Assembly checks for negative values via 'js')
+    int32 characterId = playerState->GetCurrentCharacterID();
     if (characterId < 0)
     {
         return nullptr;
     }
-
-    // The logic below represents a TMap lookup.
-    // The disassembly attempts to find the data by hash. If it fails, it constructs a default
-    // FCharacterSavedProfileData, adds it to the container, and returns a pointer to the new element.
-    // This functionality is equivalent to TMap::FindOrAdd.
-
-    // Accessing hierarchy: SavedData -> LocalData -> CharacterData
-    // 'CharacterData' is likely a TMap<int32, FCharacterSavedProfileData> based on the TPairInitializer usage in pseudo code.
 
     return &persistentData->SavedData.LocalData.CharacterData.FindOrAdd(characterId);
 }
@@ -3384,123 +2020,44 @@ FCharacterSavedProfileData* UDBDGameInstance::GetCharacterSavedProfileDataForPla
 
 
 
-bool UDBDGameInstance::GetCurrentGametypeAffectsProgression()
+bool UDBDGameInstance::GetCurrentGametypeAffectsProgression() const
 {
-    // Access the persistent data storage from the instance
-    // Disassembly: mov rax, qword [rcx+0x3b8]
-    const class UDBDPersistentData* persistentData = this->_persistentData;
-
-    // Check specific bits of the GameType variable.
-    // Disassembly: test byte [rax+0x30], 0xfd
-    // The offset 0x30 points to _gamePersistentData.SessionInfos.GameType inside the persistentData class.
-    // The mask 0xFD (binary 1111 1101) is applied.
-    // The 'sete' instruction returns 1 (true) if the result of the AND operation is 0 (Zero Flag set).
-    // This implies that the function returns true only if the GameType has no bits set that overlap with 0xFD.
-    // Effectively, this allows GameType values of 0 (None/Ranked) and 2 (Unknown/Specific Mode), while excluding others.
-    // Maybe == 0 means EGameType::Online? 
-    if ((persistentData->_gamePersistentData.SessionInfos.GameType & 0xFD) == EGameType::Online)
-    {
-        return true;
-    }
-
-    return false;
+    return (this->_persistentData->_gamePersistentData.SessionInfos.GameType & 0xFD) == EGameType::Online;
 }
 
 
 
 
-bool UDBDGameInstance::GetCurrentGametypeOnFriendInvite()
+bool UDBDGameInstance::GetCurrentGametypeOnFriendInvite() const
 {
-    // Access the persistent data storage
-    // Disassembly: mov rax, qword [rcx+0x3b8]
-    const class UDBDPersistentData* persistentData = this->_persistentData;
-
-    // Retrieve the GameType byte
-    // Disassembly: movzx ecx, byte [rax+0x30]
-    uint8_t gameType = persistentData->_gamePersistentData.SessionInfos.GameType;
-
-    // Check if the GameType is valid for friend invites.
-    // The assembly uses a standard compiler optimization for checking a range: (Value - LowerBound) <= (UpperBound - LowerBound).
-    //
-    // Disassembly:
-    // dec cl       ; gameType - 1
-    // cmp cl, 0x1  ; Compare result with 1
-    // setbe al     ; Set result if Below or Equal (unsigned)
-    //
-    // Logic: (gameType - 1) <= 1
-    //
-    // Verification:
-    // If gameType == 0: (0 - 1) wraps to 255 (uint8). 255 <= 1 is False.
-    // If gameType == 1: (1 - 1) = 0. 0 <= 1 is True.
-    // If gameType == 2: (2 - 1) = 1. 1 <= 1 is True.
-    // If gameType >= 3: (3 - 1) = 2. 2 <= 1 is False.
-    //
-    // Therefore, this function returns true only if GameType is 1 or 2.
-
-    if (gameType == EGameType::PartyMode || gameType == EGameType::SurvivorGroup)
-    {
-        return true;
-    }
-
-    return false;
+    uint8_t gameType = this->_persistentData->_gamePersistentData.SessionInfos.GameType;
+    return gameType == EGameType::PartyMode || gameType == EGameType::SurvivorGroup;
 }
 
 
 
 
-int32 UDBDGameInstance::GetDeadOrDisconnectedCampersCount(ADBDPlayerState* exception)
+int32 UDBDGameInstance::GetDeadOrDisconnectedCampersCount(ADBDPlayerState* exception) const
 {
-    // Check if the exception pointer is valid using standard GUObjectArray checks (implied by IsValid)
-    // and specifically check the bActorIsBeingDestroyed flag as seen in the disassembly (0x140 check).
-    if (exception == nullptr || exception->bActorIsBeingDestroyed)
+    if (IsValid(exception) == false || exception->IsActorBeingDestroyed() == true || IsValid(exception) == false)
     {
         return 0;
     }
 
-    FString ExceptionIdStr;
-
-    // Access the UniqueNetId from the PlayerState
-    if (exception->UniqueId.UniqueNetId.IsValid())
-    {
-        // Get the raw bytes from the UniqueNetId
-        /* UNDEFINED VTABLE: Calling GetSize (+0x10) and GetBytes (+0x8) from FUniqueNetId vtable */
-        const int32 IdSize = exception->UniqueId.UniqueNetId->GetSize();
-        const uint8* IdBytes = exception->UniqueId.UniqueNetId->GetBytes();
-
-        if (IdSize > 0 && IdBytes)
-        {
-            // The disassembly creates a Hex string from the bytes. 
-            // Unreal Engine's BytesToHex is the functional equivalent of the manual loop seen in disassembly.
-            ExceptionIdStr = BytesToHex(IdBytes, IdSize);
-        }
-    }
+    FString ExceptionIdStr = exception->UniqueId->GetHexEncodedString();
 
     int32 ResultCount = 0;
-
-    // Iterate through the _cachePlayerStatus map.
-    // The disassembly performs a low-level TMap iteration (checking allocation flags and iterating sparse array).
     for (auto It = this->_cachePlayerStatus.CreateConstIterator(); It; ++It)
     {
         const FString& PlayerId = It.Key();
         const uint8 PlayerStatus = It.Value();
 
-        // Compare the Map Key (PlayerID) with the Exception's ID.
-        // The disassembly uses 'towlower', indicating a case-insensitive comparison.
         if (PlayerId.Equals(ExceptionIdStr, ESearchCase::IgnoreCase))
         {
             continue;
         }
 
-        // Check the status value.
-        // Disassembly: cmp al, 0x2 (Equal to 2)
-        // Disassembly: sub al, 0x6 -> cmp al, 0x1 (Checks if value is 6 or 7)
-        // 2: Likely Disconnected/Dead
-        // 6, 7: Likely Escaped or Left Match
-        if (PlayerStatus == 2)
-        {
-            ResultCount++;
-        }
-        else if (PlayerStatus == 6 || PlayerStatus == 7)
+        if (PlayerStatus == 2 || PlayerStatus == 6 || PlayerStatus == 7)
         {
             ResultCount++;
         }
@@ -3512,22 +2069,17 @@ int32 UDBDGameInstance::GetDeadOrDisconnectedCampersCount(ADBDPlayerState* excep
 
 
 
-UDBDEasyAntiCheat* UDBDGameInstance::GetEAC()
+UDBDEasyAntiCheat* UDBDGameInstance::GetEAC() const
 {
-    // Retrieve the pointer to the EasyAntiCheat instance stored at offset 0x500
-    // Returns the member variable _eac
     return this->_eac;
 }
 
 
 
 
-ANetworkFenceActor* UDBDGameInstance::GetFence()
+ANetworkFenceActor* UDBDGameInstance::GetFence() const
 {
-    // Access the member variable at offset 0x390 which is a WeakObjectPtr.
-    // The disassembly performs a tail call to FWeakObjectPtr::Get, passing the address of _localFence.
-    // We explicitly cast the result to the expected return type.
-    return (ANetworkFenceActor*)this->_localFence.Get();
+    return this->_localFence.Get();
 }
 
 
@@ -3535,160 +2087,65 @@ ANetworkFenceActor* UDBDGameInstance::GetFence()
 
 UClass* UDBDGameInstance::GetGameCharacterSynchronous(int32_t InCharacterIndex)
 {
-    // 1. Retrieve the data structure defining the character (Name, Assets, Tunables)
-    FCharacterDescription* Desc = UDBDDesignTunables::GetCharacterDescription(this->DesignTunables, InCharacterIndex);
-    if (Desc == nullptr)
+    FCharacterDescription* Description = UDBDDesignTunables::GetCharacterDescription(this->DesignTunables, InCharacterIndex);
+    if (Description == nullptr)
     {
         return nullptr;
     }
 
-    // 2. Access the Soft Pointer to the Pawn Blueprint (TSoftClassPtr<APawn>)
-    // The raw code interacts with FWeakObjectPtr and FStringAssetReference internals here.
-    UObject* LoadedAsset = Desc->GamePawn.Get();
-    // 3. If the pointer is null or stale, attempt to resolve it
-    if (LoadedAsset == nullptr)
+    if (Description->GamePawn.Get() != nullptr)
     {
-        // Check if the Asset Tag counter has changed since we last tested (Optimization)
-        if (FStringAssetReference::CurrentTag.Counter != Desc->GamePawn.TagAtLastTest)
-        {
-            // Update the Weak Pointer by resolving the Object ID
-            Desc->GamePawn.WeakPtr = FStringAssetReference::ResolveObject(Desc->GamePawn.ObjectID);
-
-            // Sync the tag counters
-            Desc->GamePawn.TagAtLastTest = FStringAssetReference::CurrentTag.Counter;
-
-            // Try getting the object again after resolution
-            LoadedAsset = Desc->GamePawn.WeakPtr.Get();
-        }
+        return Description->GamePawn.Get();
     }
 
-    // 4. Hard Fallback: Synchronous Load
-    // If resolution failed (asset is not in memory), force load it from disk.
-    if (LoadedAsset == nullptr)
-    {
-        LoadedAsset = this->AssetLoader.SynchronousLoad(Desc->GamePawn.ObjectID);
-    }
-
-    // 5. Validation: Ensure we loaded a Class that is actually a Pawn
-    if (LoadedAsset)
-    {
-        // Check 1: Is the loaded object a UClass? (Inherits from /Script/CoreUObject.Class)
-        UClass* AsClass = Cast<UClass>(LoadedAsset);
-
-        if (AsClass)
-        {
-            // Check 2: Does this class inherit from APawn?
-            // The assembly loops through SuperStructs (offset 0x30) to verify inheritance.
-            if (AsClass->IsChildOf(APawn::StaticClass()))
-            {
-                return AsClass;
-            }
-        }
-    }
-
-    return nullptr;
+    return Cast<UClass>(this->AssetLoader.SynchronousLoad(Description->GamePawn.ToStringReference()));
 }
 
 
 
 
-ADBDGameState* UDBDGameInstance::GetGameState()
+ADBDGameState* UDBDGameInstance::GetGameState() const
 {
-    // Call the virtual function GetWorld located at VTable index 33 (Offset 0x108).
-    class UWorld* World = this->GetWorld();
-    // Verify the World pointer is not null.
-    if (World)
+    if (IsValid(this->GetWorld()) == false)
     {
-        // The assembly performs a manual check against the Global Object Array (GUObjectArray) 
-        // to ensure the object flags do not indicate it is Unreachable or Pending Kill.
-        // In UE4 C++, IsValidLowLevel() encapsulates these validity checks.
-        if (World->IsValidLowLevel())
-        {
-            // Retrieve the GameState member variable from the World object.
-            // Offset 0x58 in UWorld corresponds to 'GameState'.
-            class AGameState* GameState = World->GameState;
-            if (GameState)
-            {
-                // Attempt to cast the generic GameState to the specific ADBDGameState class.
-                // The assembly implements this via ADBDGameState::GetPrivateStaticClass() 
-                // and a ClassTreeIndex comparison, which is the internal logic of the Cast<T> function.
-                class ADBDGameState* DBDGameState = Cast<ADBDGameState>(GameState);
-                if (DBDGameState)
-                {
-                    return DBDGameState;
-                }
-            }
-
-            // Return nullptr if the GameState is not of the expected type or is null.
-            return nullptr;
-        }
+        return nullptr;
     }
 
-    // Return nullptr if the World object is invalid.
-    return nullptr;
+    AGameState* GameState = this->GetWorld()->GameState;
+    if (GameState == nullptr)
+    {
+        return nullptr;
+    }
+
+    return Cast<ADBDGameState>(GameState);
 }
 
 
 
 
-TArray<ASlasherPlayer*> UDBDGameInstance::GetInGameKillers()
+TArray<ASlasherPlayer*> UDBDGameInstance::GetInGameKillers() const
 {
-    // Initialize the result array
     TArray<ASlasherPlayer*> InGameKillers;
 
-    // Iterate through the players array
     for (int32 Index = 0; Index < this->_players.Num(); Index++)
     {
-        // Retrieve the player pointer from the array
         ADBDPlayer* PlayerCandidate = this->_players[Index];
-        // Basic null check
         if (PlayerCandidate == nullptr)
         {
             continue;
         }
 
-        // Cast check
-        // The disassembly calls ASlasherPlayer::GetPrivateStaticClass and checks the ClassTreeIndex.
-        // This corresponds to the Unreal Engine Cast<T> operation.
         ASlasherPlayer* SlasherPlayer = Cast<ASlasherPlayer>(PlayerCandidate);
-        // If the player is not an ASlasherPlayer, skip to the next iteration
         if (SlasherPlayer == nullptr)
         {
             continue;
         }
 
-        // Validity Check 1: Internal Object Flags
-        // The disassembly checks GUObjectArray flags (specifically bit 29, which usually indicates PendingKill).
-        if (SlasherPlayer->IsPendingKill())
+        if (SlasherPlayer->IsPendingKill() == true || SlasherPlayer->IsActorBeingDestroyed() == true || SlasherPlayer->IsPendingKill() == true || SlasherPlayer->IsValidImpl() == false || SlasherPlayer->IsInParadise() == true)
         {
             continue;
         }
 
-        // Validity Check 2: Actor Destruction Flag (Offset 0x140)
-        // ASM: test byte [rbx+0x140], 0x4
-        // Based on the provided structure, bit 0x4 (3rd bit) corresponds to bActorIsBeingDestroyed.
-        if (SlasherPlayer->bActorIsBeingDestroyed)
-        {
-            continue;
-        }
-
-        // Validity Check 3: IsValidImpl (VTable Offset 0x1070)
-        // ASM: call qword [rax+0x1070]; test al, al; je ...
-        // Logic: Call the virtual function. If it returns false (0), skip adding the player.
-        if (SlasherPlayer->IsValidImpl() == false)
-        {
-            continue;
-        }
-
-        // Validity Check 4: Paradise Status
-        // ASM: call ADBDPlayer::IsInParadise; test al, al; jne ...
-        // Logic: Call IsInParadise. If it returns true (1), skip adding the player.
-        if (SlasherPlayer->IsInParadise())
-        {
-            continue;
-        }
-
-        // If all checks pass, add the SlasherPlayer to the list
         InGameKillers.Add(SlasherPlayer);
     }
 
@@ -3698,60 +2155,23 @@ TArray<ASlasherPlayer*> UDBDGameInstance::GetInGameKillers()
 
 
 
-TArray<ADBDPlayer*> UDBDGameInstance::GetInGamePlayers()
+TArray<ADBDPlayer*> UDBDGameInstance::GetInGamePlayers() const
 {
-    // Initialize the return array
-    // ASM: 140257a8a mov qword [rdx], 0x0 (Zeroing the array structure)
     TArray<ADBDPlayer*> InGamePlayers;
 
-    // Iterate through the _players array stored in the GameInstance
-    // ASM: 140257aa2 lea rcx, [r14+rax*8] (Loop bounds calculation)
     for (int32 Index = 0; Index < this->_players.Num(); Index++)
     {
-        // Retrieve the player pointer from the array
         ADBDPlayer* PlayerCandidate = this->_players[Index];
-        // Basic null check
-        // ASM: 140257ad3 test rbx, rbx; je ...
         if (PlayerCandidate == nullptr)
         {
             continue;
         }
 
-        // Validity Check 1: Internal Object Flags (Pending Kill)
-        // ASM: 140257b00 shr eax, 0x1d; test al, 0x1
-        // Checks the Global Object Array flags. Bit 29 is PendingKill.
-        if (PlayerCandidate->IsPendingKill())
+        if (PlayerCandidate->IsPendingKill() == true || PlayerCandidate->IsActorBeingDestroyed() == true || PlayerCandidate->IsPendingKill() == true || PlayerCandidate->IsValidImpl() == false || PlayerCandidate->IsInParadise() == true)
         {
             continue;
         }
 
-        // Validity Check 2: Actor Destruction Flag (Offset 0x140)
-        // ASM: 140257b07 test byte [rbx+0x140], 0x4
-        // Based on the previously provided structure, bit 0x4 (3rd bit) corresponds to bActorIsBeingDestroyed.
-        if (PlayerCandidate->bActorIsBeingDestroyed)
-        {
-            continue;
-        }
-
-        // Validity Check 3: IsValidImpl (VTable Offset 0x1070)
-        // ASM: 140257b3c call qword [rax+0x1070]
-        // ASM: 140257b44 je ... (Jump if result is 0/false)
-        if (PlayerCandidate->IsValidImpl() == false)
-        {
-            continue;
-        }
-
-        // Validity Check 4: Paradise Status
-        // ASM: 140257b49 call ADBDPlayer::IsInParadise
-        // ASM: 140257b50 jne ... (Jump if result is 1/true)
-        // Logic: If the player is in paradise (likely dead/spectating), they are not considered "InGame".
-        if (PlayerCandidate->IsInParadise())
-        {
-            continue;
-        }
-
-        // If all checks pass, add the ADBDPlayer to the result list
-        // ASM: 140257b52 - 140257b77 (Array Add/Grow logic)
         InGamePlayers.Add(PlayerCandidate);
     }
 
@@ -3761,7 +2181,7 @@ TArray<ADBDPlayer*> UDBDGameInstance::GetInGamePlayers()
 
 
 
-TArray<ACamperPlayer*> UDBDGameInstance::GetInGameSurvivors()
+TArray<ACamperPlayer*> UDBDGameInstance::GetInGameSurvivors() const
 {
     // Initialize the return array
     // ASM: 140257bc0 mov qword [rdx], 0x0
@@ -3792,33 +2212,7 @@ TArray<ACamperPlayer*> UDBDGameInstance::GetInGameSurvivors()
             continue;
         }
 
-        // Validity Check 1: Internal Object Flags (Pending Kill)
-        // ASM: 140257c5a shr eax, 0x1d; test al, 0x1
-        if (CamperPlayer->IsPendingKill())
-        {
-            continue;
-        }
-
-        // Validity Check 2: Actor Destruction Flag (Offset 0x140)
-        // ASM: 140257c61 test byte [rbx+0x140], 0x4
-        // Logic: If bit 0x4 is set, the actor is being destroyed.
-        if (CamperPlayer->bActorIsBeingDestroyed)
-        {
-            continue;
-        }
-
-        // Validity Check 3: IsValidImpl (VTable Offset 0x1070)
-        // ASM: 140257c8b call qword [rax+0x1070]
-        // Logic: If the virtual function returns false, skip.
-        if (CamperPlayer->IsValidImpl() == false)
-        {
-            continue;
-        }
-
-        // Validity Check 4: Paradise Status
-        // ASM: 140257c98 call ADBDPlayer::IsInParadise
-        // Logic: If IsInParadise returns true (e.g. sacrificed/escaped/dead), skip.
-        if (CamperPlayer->IsInParadise())
+        if (CamperPlayer->IsPendingKill() == true || CamperPlayer->IsActorBeingDestroyed() == true || CamperPlayer->IsPendingKill() == true || CamperPlayer->IsValidImpl() == false || CamperPlayer->IsInParadise() == true)
         {
             continue;
         }
@@ -3834,82 +2228,39 @@ TArray<ACamperPlayer*> UDBDGameInstance::GetInGameSurvivors()
 
 
 
-ADBDPlayerState* UDBDGameInstance::GetKillerPlayerState()
+ADBDPlayerState* UDBDGameInstance::GetKillerPlayerState() const
 {
-    // Retrieve the current GameState.
-    // The assembly explicitly calls UDBDGameInstance::GetGameState.
-    class ADBDGameState* GameState = this->GetGameState();
-
-    // 1. Check if GameState pointer is null.
-    if (GameState == nullptr)
+    ADBDGameState* GameState = this->GetGameState();
+    if (GameState == nullptr || GameState->IsPendingKill() == true || GameState->IsActorBeingDestroyed() == true || GameState->IsPendingKill() == true)
     {
         return nullptr;
     }
 
-    // 2. Validate GameState against the Global Object Array.
-    // The assembly manually checks GUObjectArray flags (Unreachable/PendingKill).
-    // In UE4, this is encapsulated by the IsValid() function.
-    if (IsValid(GameState) == false)
+    for (int32 i = 0; i < GameState->PlayerArray.Num(); i++)
     {
-        return nullptr;
-    }
-
-    // 3. Check explicit Actor destruction flag on GameState.
-    // Offset 0x140 is checked for bit 0x4.
-    // According to the provided structure, this corresponds to bActorIsBeingDestroyed.
-    if (GameState->bActorIsBeingDestroyed)
-    {
-        return nullptr;
-    }
-
-    // Access the PlayerArray from the GameState.
-    // In the disassembly (140257fde), 'rdi' is loaded from [GameState + 0x3b0].
-    // 0x3b0 is the offset for the PlayerArray in this version of AGameState.
-    // 'rsi' is calculated as EndPtr, indicating a standard TArray iteration.
-    auto& PlayerArray = GameState->PlayerArray;
-
-    for (int32 i = 0; i < PlayerArray.Num(); i++)
-    {
-        class APlayerState* CurrentPlayerState = PlayerArray[i];
-
-        // Basic null check for the array element.
+        APlayerState* CurrentPlayerState = GameState->PlayerArray[i];
         if (CurrentPlayerState == nullptr)
         {
             continue;
         }
 
-        // Attempt to cast to ADBDPlayerState.
-        // The assembly calls GetPrivateStaticClass and performs a class hierarchy check (Cast<T>).
-        class ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(CurrentPlayerState);
+        ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(CurrentPlayerState);
         if (DBDPlayerState == nullptr)
         {
             continue;
         }
 
-        // Validate the specific PlayerState against Global Object Array (IsValid).
-        if (IsValid(DBDPlayerState) == false)
+        if (DBDPlayerState->IsPendingKill() == true || DBDPlayerState->IsActorBeingDestroyed() == true || DBDPlayerState->IsPendingKill() == true)
         {
             continue;
         }
 
-        // Check explicit Actor destruction flag on the PlayerState.
-        // Identical check to the GameState check above (offset 0x140, bit 0x4).
-        if (DBDPlayerState->bActorIsBeingDestroyed)
-        {
-            continue;
-        }
-
-        // Check the Player's Role.
-        // The assembly compares byte at offset 0x750 to 0x1.
-        // Context identifies this offset as 'GameRole'.
-        // We assume enum value 1 corresponds to the Killer role.
         if (DBDPlayerState->GameRole == EPlayerRole::VE_Slasher)
         {
             return DBDPlayerState;
         }
     }
 
-    // No Killer found.
     return nullptr;
 }
 
@@ -3918,11 +2269,6 @@ ADBDPlayerState* UDBDGameInstance::GetKillerPlayerState()
 
 ABaseSky* UDBDGameInstance::GetLevelLighting()
 {
-    /**
-     * Retrieve the LightingHelper instance via the member function.
-     * Access the _levelLighting member variable directly from the returned object.
-     * Offset reference: [rax+0x28]
-     */
     return this->GetLightingHelper()->_levelLighting;
 }
 
@@ -3931,11 +2277,6 @@ ABaseSky* UDBDGameInstance::GetLevelLighting()
 
 ULightingInterpolator* UDBDGameInstance::GetLightInterpolator()
 {
-    /**
-     * Retrieve the LightingHelper instance and immediately call its GetLightInterpolator method.
-     * The disassembly utilizes a tail call optimization (JMP), using the pointer returned
-     * from GetLightingHelper() as the 'this' context for the subsequent call.
-     */
     return this->GetLightingHelper()->GetLightInterpolator();
 }
 
@@ -3944,23 +2285,9 @@ ULightingInterpolator* UDBDGameInstance::GetLightInterpolator()
 
 ULightingHelper* UDBDGameInstance::GetLightingHelper()
 {
-    // The disassembly performs a manual check against GUObjectArray and internal object flags 
-    // to verify if the object is reachable. In standard UE4 C++, this is encapsulated by IsValid().
     if (this->_ligthingHelper == nullptr || IsValid(this->_ligthingHelper) == false)
     {
-        // Define the name for the new object
         FName InName = FName("LightingHelper");
-
-        /**
-         * Create the new ULightingHelper object.
-         * The disassembly calls StaticConstructObject_Internal directly with specific flags.
-         * The logic matches the standard NewObject<T> implementation with a specific name and RF_NoFlags.
-         * * Arguments detected in ASM:
-         * Class: ULightingHelper::StaticClass()
-         * Outer: this
-         * Name: "LightingHelper"
-         * SetFlags: RF_NoFlags (0)
-         */
         this->_ligthingHelper = NewObject<ULightingHelper>(this, ULightingHelper::StaticClass(), InName, RF_NoFlags);
     }
 
@@ -3970,67 +2297,51 @@ ULightingHelper* UDBDGameInstance::GetLightingHelper()
 
 
 
-FCharacterSavedProfileData* UDBDGameInstance::GetLocalCharacterSavedProfileData()
+FCharacterSavedProfileData* UDBDGameInstance::GetLocalCharacterSavedProfileData() const
 {
-    /**
-     * Retrieve the local player state and delegate to the generalized function.
-     * The disassembly performs a tail call optimization (JMP).
-     */
     return this->GetCharacterSavedProfileDataForPlayerState(this->GetLocalPlayerState());
 }
 
 
 
 
-ADBDPlayerControllerBase* UDBDGameInstance::GetLocalDBDPlayerController()
+ADBDPlayerControllerBase* UDBDGameInstance::GetLocalDBDPlayerController() const
 {
-    /**
-     * Retrieve the generic player controller from the base UGameInstance class.
-     * Note: GetFirstLocalPlayerController is a standard UGameInstance method.
-     */
-    class APlayerController* LocalController = this->GetFirstLocalPlayerController();
+    APlayerController* LocalController = this->GetFirstLocalPlayerController();
+    if (LocalController == nullptr)
+    {
+        return nullptr;
+    }
 
-    /**
-     * Downcast the generic controller to the specific ADBDPlayerControllerBase.
-     * The disassembly shows explicit logic checking the ClassTreeIndex (RTTI) and
-     * validating internal object flags (checking GUObjectArray and IsPendingKill).
-     * In standard UE4 C++, this logic is encapsulated entirely within the Cast<T> template.
-     */
-    return Cast<ADBDPlayerControllerBase>(LocalController);
+    ADBDPlayerControllerBase* DBDPlayerController = Cast<ADBDPlayerControllerBase>(LocalController);
+    if (DBDPlayerController == nullptr || DBDPlayerController->IsPendingKill() == true || DBDPlayerController->IsActorBeingDestroyed() == true || DBDPlayerController->IsPendingKill() == true)
+    {
+        return nullptr;
+    }
+
+    return DBDPlayerController;
 }
 
 
 
 
-ULocalPlayer* UDBDGameInstance::GetLocalPlayer()
+ULocalPlayer* UDBDGameInstance::GetLocalPlayer() const
 {
-    // Iterate through the standard LocalPlayers array inherited from UGameInstance
     for (int32 i = 0; i < this->LocalPlayers.Num(); ++i)
     {
-        class ULocalPlayer* LocalPlayer = this->LocalPlayers[i];
-
-        // Validate the LocalPlayer instance (ASM checks GUObjectArray directly)
-        if (LocalPlayer && IsValid(LocalPlayer))
+        ULocalPlayer* LocalPlayer = this->LocalPlayers[i];
+        if (LocalPlayer == nullptr || LocalPlayer->IsPendingKill() == true)
         {
-            /**
-             * Access the PlayerController.
-             * Offset 0x30 in the disassembly typically corresponds to the PlayerController member in ULocalPlayer.
-             */
-            class APlayerController* PlayerController = LocalPlayer->PlayerController;
-
-            /**
-             * Check if the PlayerController is valid.
-             * The disassembly explicitly checks:
-             * 1. Not Null
-             * 2. Valid in GUObjectArray
-             * 3. Bitmask check at offset 0x140 (IsPendingKill check)
-             * These combined checks are equivalent to the standard IsValid() helper.
-             */
-            if (PlayerController && IsValid(PlayerController))
-            {
-                return LocalPlayer;
-            }
+            continue;
         }
+
+        APlayerController* PlayerController = LocalPlayer->PlayerController;
+        if (PlayerController == nullptr || PlayerController->IsPendingKill() == true || PlayerController->IsActorBeingDestroyed() == true || PlayerController->IsPendingKill() == true)
+        {
+            continue;
+        }
+
+        return LocalPlayer;
     }
 
     return nullptr;
@@ -4039,66 +2350,29 @@ ULocalPlayer* UDBDGameInstance::GetLocalPlayer()
 
 
 
-APlayerController* UDBDGameInstance::GetLocalPlayerController()
+APlayerController* UDBDGameInstance::GetLocalPlayerController() const
 {
-    /**
-     * Retrieve the first local player controller.
-     * This is a standard UGameInstance method.
-     */
-    class APlayerController* LocalController = this->GetFirstLocalPlayerController();
-
-    /**
-     * Validate the controller.
-     * The disassembly performs explicit checks against GUObjectArray and internal flags
-     * (specifically checking for pending kill status).
-     * These checks are standard IsValid() logic.
-     */
-    if (LocalController && IsValid(LocalController))
+    APlayerController* LocalController = this->GetFirstLocalPlayerController();
+    if (LocalController == nullptr || LocalController->IsPendingKill() == true || LocalController->IsActorBeingDestroyed() == true || LocalController->IsPendingKill() == true)
     {
-        return LocalController;
+        return nullptr;
     }
 
-    return nullptr;
+    return LocalController;
 }
 
 
 
 
-FPlayerPersistentData* UDBDGameInstance::GetLocalPlayerPersistentData()
+FPlayerPersistentData* UDBDGameInstance::GetLocalPlayerPersistentData() const
 {
-    /**
-     * Retrieve the first local player.
-     * UGameInstance::GetFirstGamePlayer returns a ULocalPlayer*.
-     */
     ULocalPlayer* LocalPlayerPtr = this->GetFirstGamePlayer();
-
-    /**
-     * Validate the player using a weak pointer wrapper.
-     * The disassembly explicitly creates a FWeakObjectPtr on the stack (rsp+0x68),
-     * assigns the player to it, and performs validity checks.
-     * This ensures the object is not pending kill or garbage collected.
-     */
     TWeakObjectPtr<ULocalPlayer> WeakPlayer(LocalPlayerPtr);
 
     if (WeakPlayer.IsValid() && WeakPlayer.Get()->IsValidLowLevel())
     {
-        /**
-         * Get the UniqueNetId from the local player.
-         * Function returns: TSharedPtr<const FUniqueNetId>
-         */
         TSharedPtr<const FUniqueNetId> UniqueNetId = WeakPlayer.Get()->GetPreferredUniqueNetId();
-
-        /**
-         * Wrap the ID in FUniqueNetIdRepl structure.
-         * The disassembly constructs this struct at [rsp+0x30] and increments the shared reference count,
-         * which matches the constructor FUniqueNetIdRepl(const TSharedPtr<const FUniqueNetId>& InUniqueNetId).
-         */
         FUniqueNetIdRepl PlayerIdRepl(UniqueNetId);
-
-        /**
-         * Retrieve the persistent data using the ID.
-         * Delegates to the _persistentData member (UDBDPersistentData*).
-         */
         return this->_persistentData->GetPlayerPersistentData(PlayerIdRepl);
     }
 
@@ -4108,92 +2382,53 @@ FPlayerPersistentData* UDBDGameInstance::GetLocalPlayerPersistentData()
 
 
 
-ADBDPlayerState* UDBDGameInstance::GetLocalPlayerState()
+ADBDPlayerState* UDBDGameInstance::GetLocalPlayerState() const
 {
-    /**
-     * First, ensure the local player controller is the correct DBD specific type.
-     * The disassembly calls UDBDGameInstance::GetLocalPlayerController() and validates the result.
-     */
-    if (this->GetLocalPlayerController())
+    APlayerController* LocalPlayerController = this->GetLocalPlayerController();
+    if (LocalPlayerController == nullptr || LocalPlayerController->IsPendingKill() == true || LocalPlayerController->IsActorBeingDestroyed() == true || LocalPlayerController->IsPendingKill() == true)
     {
-        /**
-         * Retrieve the generic player controller.
-         * The disassembly explicitly calls GetFirstLocalPlayerController here again.
-         * While redundant (since GetLocalPlayerController wraps this), it ensures
-         * we are working with the valid base pointer for the PlayerState lookup.
-         */
-        APlayerController* LocalController = this->GetFirstLocalPlayerController();
-
-        // Perform standard validity checks (ASM checks GUObjectArray and PendingKill flags)
-        if (LocalController && IsValid(LocalController))
-        {
-            /**
-             * Access the PlayerState.
-             * Offset 0x3a0 corresponds to the PlayerState member in AController/APlayerController.
-             */
-            APlayerState* PlayerState = LocalController->PlayerState;
-
-            /**
-             * Cast the generic state to the specific ADBDPlayerState.
-             * The disassembly performs an RTTI check (ClassTreeIndex comparison).
-             */
-            return Cast<ADBDPlayerState>(PlayerState);
-        }
+        return nullptr;
     }
 
-    return nullptr;
+    APlayerController* LocalController = this->GetFirstLocalPlayerController();
+    if (LocalController == nullptr || LocalController->IsPendingKill() == true || LocalController->IsActorBeingDestroyed() == true || LocalController->IsPendingKill() == true)
+    {
+        return nullptr;
+    }
+
+    APlayerState* PlayerState = LocalController->PlayerState;
+    if (PlayerState == nullptr)
+    {
+        return nullptr;
+    }
+
+    return Cast<ADBDPlayerState>(PlayerState);
 }
 
 
 
 
-ADBDPlayer* UDBDGameInstance::GetLocallyControlledCharacter()
+ADBDPlayer* UDBDGameInstance::GetLocallyControlledCharacter() const
 {
-    // Whatever Binary Ninja & IDA decompiled here, it doesn't make any sense!
-    // Instead of iterating through every LocalPlayer checking if it's IsLocallyControlled, we only check the last one from the array O_o
-
-    class ULocalPlayer* FoundLocalPlayer = nullptr;
-
-    // Iterate the LocalPlayers array to find the first valid instance.
-    // The IDA code performs explicit low-level checks against GUObjectArray to ensure validity.
+    ULocalPlayer* FoundLocalPlayer = nullptr;
     for (int32 i = 0; i < this->LocalPlayers.Num(); ++i)
     {
-        class ULocalPlayer* CurrentPlayer = this->LocalPlayers[i];
-        if (IsValid(CurrentPlayer))
+        ULocalPlayer* CurrentPlayer = this->LocalPlayers[i];
+        if (CurrentPlayer != nullptr && CurrentPlayer->IsPendingKill() == false)
         {
             FoundLocalPlayer = CurrentPlayer;
             break;
         }
     }
 
-    // If a valid LocalPlayer was found, verify their Pawn
-    if (FoundLocalPlayer)
+    if (FoundLocalPlayer != nullptr)
     {
-        // Helper context to retrieve the pawn safely
         FLocalPlayerContext PlayerContext(FoundLocalPlayer, nullptr);
-        class APawn* Pawn = PlayerContext.GetPawn();
-
-        // Attempt to cast to the specific character class
-        class ADBDPlayer* DBDPlayer = Cast<ADBDPlayer>(Pawn);
-
-        // Validate the character
-        // IDA checks: Cast success && IsValidLowLevel (Flags) && Not PendingKill
-        if (DBDPlayer && IsValid(DBDPlayer))
+        APawn* Pawn = PlayerContext.GetPawn();
+        ADBDPlayer* DBDPlayer = Cast<ADBDPlayer>(Pawn);
+        if (DBDPlayer != nullptr && DBDPlayer->IsPendingKill() == false && DBDPlayer->IsActorBeingDestroyed() == false && DBDPlayer->IsPendingKill() == false && DBDPlayer->IsValidImpl() == true && DBDPlayer->IsLocallyControlled() == true)
         {
-            // 1. First Virtual Function Check (Offset 0x1070)
-            // IDA misidentifies this as NotifyActorEndOverlap, but the disassembly shows a bool return 
-            // and no complex arguments. It acts as a gate before checking IsLocallyControlled.
-            bool bCheckPassed = ((bool(*)(class ADBDPlayer*))(*(void***)DBDPlayer)[0x20E])(DBDPlayer); // 0x1070 / 8 = 0x20E
-
-            if (bCheckPassed)
-            {
-                // 2. Second Virtual Function Check (Offset 0x630)
-                // IDA explicitly identifies this as IsLocallyControlled.
-                if (DBDPlayer->IsLocallyControlled())
-                {
-                    return DBDPlayer;
-                }
-            }
+            return DBDPlayer;
         }
     }
 
@@ -4203,37 +2438,25 @@ ADBDPlayer* UDBDGameInstance::GetLocallyControlledCharacter()
 
 
 
-int32 UDBDGameInstance::GetMaxSurvivorCount()
+int32 UDBDGameInstance::GetMaxSurvivorCount() const
 {
-    // Check if the weak pointer to the Builder is valid.
-    // Offsets indicate 'Builder' is at 0x178 in UDBDGameInstance.
     if (this->Builder.IsValid() == false)
     {
         return 4;
     }
 
-    // Retrieve the raw pointer to the AProceduralLevelBuilder.
-    AProceduralLevelBuilder* BuilderPtr = this->Builder.Get();
-
-    // Access the ProceduralGenerationData member (offset 0x3d8).
-    UProceduralGenerationData* GenerationData = BuilderPtr->ProceduralGenerationData;
-
-    // Ensure the data pointer is not null before checking validity.
+    UProceduralGenerationData* GenerationData = this->Builder.Get()->ProceduralGenerationData;
     if (GenerationData == nullptr)
     {
         return 4;
     }
 
-    // The disassembly (lines 14025ab0d to 14025ab34) performs a direct check against 
-    // GUObjectArray to verify the object flags (checking for PendingKill/Garbage).
-    // In UE4, this logic is encapsulated by the global IsValid() function.
     if (IsValid(GenerationData) == false)
     {
         return 4;
     }
 
-    // Return the MaxSurvivorCount (offset 0x58).
-    return GenerationData->MaxSurvivorCount;
+    return this->Builder.Get()->ProceduralGenerationData->MaxSurvivorCount;
 }
 
 
@@ -4241,79 +2464,26 @@ int32 UDBDGameInstance::GetMaxSurvivorCount()
 
 UClass* UDBDGameInstance::GetMenuCharacterSynchronous(int32_t inCharacterIndex)
 {
-    // Retrieve the character description from the Design Tunables based on the index.
     FCharacterDescription* Description = UDBDDesignTunables::GetCharacterDescription(this->DesignTunables, inCharacterIndex);
-
-    // If the description is not found, return nullptr.
     if (Description == nullptr)
     {
         return nullptr;
     }
 
-    // Try to get the asset from the Weak Pointer (Fast Path: Object is already loaded in memory).
-    // The disassembly performs a manual expansion of TAssetPtr/TSoftClassPtr logic here.
-    UClass* LoadedAsset = Description->MenuPawn.Get();
-
-    if (LoadedAsset)
+    if (Description->MenuPawn.Get() != nullptr)
     {
-        // Verify that the loaded object is a UClass.
-        if (LoadedAsset->GetClass()->IsChildOf(UClass::StaticClass()))
-        {
-            // Verify that the loaded class inherits from APawn.
-            if (LoadedAsset->IsChildOf(APawn::StaticClass()))
-            {
-                // In the disassembly, there is a second 'Get' sequence (0x14025ac8f) here.
-                // This updates the TagAtLastTest/internal state of the AssetPtr to mark it as recently verified.
-                // Calling .Get() conceptually covers this functional requirement.
-                return Description->MenuPawn.Get();
-            }
-        }
+        return Description->MenuPawn.Get();
     }
 
-    // Slow Path: The object was not in memory or the weak pointer was stale.
-    // We must load it synchronously using the StreamableManager.
-
-    // 0x14025ac36: Prepare the ObjectID (FStringAssetReference/FSoftObjectPath) for loading.
-    // 0x14025ac44: Call SynchronousLoad.
-    UObject* SynchronousLoadedObject = this->AssetLoader.SynchronousLoad(Description->MenuPawn.ToStringReference());
-
-    // Check if the loading was successful.
-    if (SynchronousLoadedObject)
-    {
-        // 0x14025ac58 - 0x14025ac73: The disassembly checks if the Class of the loaded object 
-        // inherits from UClass (i.e., ensure the loaded object is itself a UClass, not a texture or mesh).
-        // Unlike the Fast Path, the disassembly does not strictly loop to check for APawn inheritance 
-        // in this specific block, it only validates it is a UClass type.
-
-        if (SynchronousLoadedObject->GetClass()->IsChildOf(UClass::StaticClass()))
-        {
-            // Return the loaded object cast to UClass.
-            return static_cast<UClass*>(SynchronousLoadedObject);
-        }
-    }
-
-    // If loading failed or the type was invalid.
-    return nullptr;
+    return Cast<UClass>(this->AssetLoader.SynchronousLoad(Description->MenuPawn.ToStringReference()));
 }
 
 
 
 
-FOfferingProperties* UDBDGameInstance::GetOffering(uint8_t index)
+FOfferingProperties* UDBDGameInstance::GetOffering(uint8_t index) const
 {
-    // Retrieve the FName identifier for the offering at the given index.
-    // The disassembly sets up a stack location (rsp+0x30) to receive the FName,
-    // which indicates GetOfferingName returns an FName struct (likely 8 bytes in this version)
-    // via a hidden return parameter, or the compiler optimized the local variable storage.
     const FName OfferingName = this->GetOfferingName(index);
-
-    // Access the DesignTunables member variable (offset 0xf0).
-    // Retrieve the Offering Data associated with the OfferingName.
-    // 
-    // Disassembly analysis for GetOfferingData call:
-    // RCX: this->DesignTunables
-    // RDX: OfferingName (Passed by Value: 'mov rdx, qword [rax]' loads the 8-byte FName content directly into the register)
-    // R8 : 0x1 (Boolean 'true', likely a flag like bIsValid or bWarnIfNotFound)
     return this->DesignTunables->GetOfferingData(OfferingName, true);
 }
 
@@ -4322,18 +2492,9 @@ FOfferingProperties* UDBDGameInstance::GetOffering(uint8_t index)
 
 UOfferingHandler* UDBDGameInstance::GetOfferingHandler()
 {
-    // Check if the cached offering handler is null or if it has been marked as PendingKill (invalidated).
-    // 0x14025b966: Checks for nullptr.
-    // 0x14025b991: Checks the global object array (GUObjectArray) for the PendingKill flag (0x20000000).
     if (this->_offeringHandler == nullptr || this->_offeringHandler->IsPendingKill())
     {
-        // 0x14025b9a0: Prepare the name for the new object.
         FName HandlerName = FName("OfferingHandler");
-
-        // Create the new OfferingHandler instance.
-        // 0x14025ba02: The disassembly calls StaticConstructObject_Internal. 
-        // In standard UE4 C++, this is wrapped by NewObject. The disassembly also shows the 
-        // FObjectInitializer::AssertIfInConstructor check, which is part of the NewObject template inline logic.
         this->_offeringHandler = NewObject<UOfferingHandler>(this, UOfferingHandler::StaticClass(), HandlerName);
     }
 
@@ -4343,225 +2504,97 @@ UOfferingHandler* UDBDGameInstance::GetOfferingHandler()
 
 
 
-FName UDBDGameInstance::GetOfferingName(uint8_t index)
+FName UDBDGameInstance::GetOfferingName(uint8_t index) const
 {
-    // Retrieve the current GameState.
-    class ADBDGameState* GameState = this->GetGameState();
-
-    // Verify the GameState is valid.
-    // 0x14025ba44: Checks for nullptr.
-    // 0x14025ba4e: Checks the global object array to ensure the object is not marked as PendingKill.
-    if (GameState && GameState->IsPendingKill() == false)
+    ADBDGameState* GameState = this->GetGameState();
+    if (GameState == nullptr || GameState->IsPendingKill() == true || GameState->IsActorBeingDestroyed() == true || GameState->IsPendingKill() == true)
     {
-        // 0x14025ba78: Check the 'bActorIsBeingDestroyed' flag at offset 0x140.
-        // The disassembly tests bit 3 (0x4). If it is set, the function aborts.
-        if (GameState->bActorIsBeingDestroyed == false)
-        {
-            // Access the 'Offerings' array within the 'FOfferingData' struct.
-            // Disassembly access:
-            // r9+0x670 (ArrayNum) -> Corresponds to Offerings.Num()
-            // r9+0x668 (DataPtr)  -> Corresponds to Offerings.GetData()
-
-            if (index < GameState->_levelOfferings.Offerings.Num())
-            {
-                // Retrieve the specific offering from the array using the index.
-                // The sizeof(FSelectedOffering) is 16 bytes, matching the disassembly stride.
-                return GameState->_levelOfferings.Offerings[index].OfferingName;
-            }
-        }
+        return NAME_None;
     }
 
-    // Return NAME_None if the GameState is invalid, being destroyed, or the index is out of bounds.
+    if (index < GameState->_levelOfferings.Offerings.Num())
+    {
+        return GameState->_levelOfferings.Offerings[index].OfferingName;
+    }
+
     return NAME_None;
 }
 
 
 
 
-int32 UDBDGameInstance::GetOfferingOfTypeCount(EOfferingEffectType type)
+int32 UDBDGameInstance::GetOfferingOfTypeCount(EOfferingEffectType type) const
 {
-    // 14025bb17: Call internal helper to check if the offering exists.
-    // If this returns false (0), the function returns 0 immediately.
     if (this->HasOfferingOfType(type) == false)
     {
-        // 14025bbda: Return 0 (ebx is initialized to 0 at 14025bb15)
         return 0;
     }
 
-    /** * The disassembly from 14025bb24 to 14025bb99 represents the inlined logic
-     * of a TMap::Find or TMap::operator[] lookup.
-     * * It performs the following steps:
-     * 1. Checks ArrayNum vs NumFreeIndices (validity check).
-     * 2. Hashes the input 'type'.
-     * 3. Traverses the linked list in the hash bucket.
-     * 4. Compares the key (type) at offset 0 of the element.
-     */
-
-     // Attempt to find the entry in the map.
-    const FOfferingContext* FoundEntry = this->_resultEffects01.Find(type);
-
-    /**
-     * 14025bbc4: If the entry is found (which is implied to be true if HasOfferingOfType is true),
-     * the code performs a subtraction of two values within the element structure.
-     * * Assembly:
-     * mov eax, dword [rbx+0x10]  ; Load value at Offset 0x10
-     * sub eax, dword [rbx+0x3c]  ; Subtract value at Offset 0x3C
-     * * Note: In the raw assembly, if the loop finishes without finding the item (rbx == 0),
-     * it would crash at 0x10. The code relies on HasOfferingOfType ensuring existence.
-     */
-    if (FoundEntry)
-    {
-        // Calculate the remaining amount based on the offsets.
-        // We access the members of the struct which map to 0x10 and 0x3C.
-        return FoundEntry->TotalCount - FoundEntry->ConsumedCount;
-    }
-
-    // Default return if logic fails (though technically unreachable based on assembly flow checks).
-    return 0;
+    return this->_resultEffects01.Find(type)->Num();
 }
 
 
 
 
-int32 UDBDGameInstance::GetOfferingOwner(uint8 index)
+int32 UDBDGameInstance::GetOfferingOwner(uint8 index) const
 {
-    // 14025bbfd: Retrieve the GameState.
     ADBDGameState* GameState = this->GetGameState();
-
-    /**
-     * 14025bc05 - 14025bc5b: Validation Logic.
-     * The assembly performs a complex check involving the GUObjectArray (Global Object Array)
-     * and specific flags (0x20000000 / PendingKill) and a specific byte offset [0x140] on the actor.
-     * In high-level UE4 C++, this sequence represents the standard IsValid() check,
-     * which verifies the object pointer is not null and is not pending kill/garbage collection.
-     */
-    if (IsValid(GameState) == false)
+    if (GameState == nullptr || GameState->IsPendingKill() == true || GameState->IsActorBeingDestroyed() == true || GameState->IsPendingKill() == true)
     {
-        // 14025bc84: If GameState is null or invalid, return -1 (0xFFFFFFFF).
         return -1;
     }
 
-    /**
-     * 14025bc61: Array Bounds Check.
-     * Checks if the requested index is within the valid range of the Offerings array.
-     * Note: Assembly explicitly casts the uint8 index to int32/uint32 for comparison.
-     */
     if ((int32)index >= GameState->_levelOfferings.Offerings.Num())
     {
-        // 14025bc84: If index is out of bounds, return -1.
         return -1;
     }
 
-    /**
-     * 14025bc76: Data Retrieval.
-     * 1. Accesses the AllocatorInstance.Data pointer of the TArray.
-     * 2. Calculates offset: index * 16 (0x10).
-     * 3. Returns the first 4 bytes (int32) at that offset.
-     */
-    return GameState->_levelOfferings.Offerings[index].OwnerID;
+    return GameState->_levelOfferings.Offerings[index].ownerId;
 }
 
 
 
 
-int32 UDBDGameInstance::GetOfferingsCount()
+int32 UDBDGameInstance::GetOfferingsCount() const
 {
-    // 14025bca6: Retrieve the GameState instance.
     ADBDGameState* GameState = this->GetGameState();
-
-    /**
-     * 14025bcb1 - 14025bd04: Validation Logic.
-     * The assembly performs a sequence of checks:
-     * 1. Checks if GameState pointer is null.
-     * 2. Checks against GUObjectArray (Global Object Table) using InternalIndex.
-     * 3. Checks specific flags (0x20000000 - PendingKill).
-     * 4. Checks internal actor flags (likely IsBeingDestroyed).
-     * * In UE4 C++, this entire block is encapsulated by the IsValid() function.
-     */
-    if (IsValid(GameState) == false)
+    if (GameState == nullptr || GameState->IsPendingKill() == true || GameState->IsActorBeingDestroyed() == true || GameState->IsPendingKill() == true)
     {
-        // 14025bd13: If the GameState is null or invalid, return 0.
         return 0;
     }
 
-    /**
-     * 14025bd06: Retrieve Array Size.
-     * Accesses `_levelOfferings.Offerings.ArrayNum`.
-     * In C++, TArray.Num() returns the ArrayNum member.
-     */
     return GameState->_levelOfferings.Offerings.Num();
 }
 
 
 
 
-float GetOfferingsModification(EOfferingEffectType type, int32_t playerId)
+float UDBDGameInstance::GetOfferingsModification(EOfferingEffectType type, int32_t playerId) const
 {
-    int64_t playerId_64 = (int64_t)playerId;
     float result = 0.0f;
 
-    // Check if the outer map is valid/initialized (Pseudo: ArrayNum != NumFreeIndices check implies IsEmpty check)
     if (this->_resultEffects01.Num() == 0)
     {
         return result;
     }
 
-    // ---------------------------------------------------------
-    // Step 1: Find the effect entry for the specific Offering Type
-    // ---------------------------------------------------------
-
-    // This block replicates the manual hash lookup seen in disassembly (0x14025bd79 - 0x14025bda9)
-    TMap<int32, FOfferingModifierData>* InnerMapPtr = this->_resultEffects01.Find((uint8)type);
-    if (InnerMapPtr == nullptr)
+    if (this->_resultEffects01.Find(type) == nullptr)
     {
         return 0.0f;
     }
 
-    // ---------------------------------------------------------
-    // Step 2: Retrieve Base/Global Modification (Key: -1)
-    // ---------------------------------------------------------
-
-    // The disassembly checks key against 0xffffffff (-1) at 0x14025be8c.
-    // This implies a "Global" or "Default" modifier is stored under key -1.
-    if (InnerMapPtr->Num() > 0)
+    if (this->_resultEffects01.Find(type)->Contains(-1))
     {
-        const int32 GlobalKey = -1;
-
-        // Manual iteration logic in ASM replaced by TMap::Find for readability/functionality
-        FOfferingModifierData* GlobalData = InnerMapPtr->Find(GlobalKey);
-        if (GlobalData)
-        {
-            // ASM: addss xmm0, dword [rdi+0x28] (0x14025c1cd)
-            result += GlobalData->Modifier;
-        }
+        result = this->_resultEffects01.Find(type)->Find(-1)->Modifier;
     }
 
-    // ---------------------------------------------------------
-    // Step 3: Retrieve Player Specific Modification (Key: playerId)
-    // ---------------------------------------------------------
-
-    // ASM: cmp ebp, 0xffffffff (0x14025bf94)
     if (playerId != -1)
     {
-        // The disassembly repeats the outer lookup here (common in unoptimized builds),
-        // effectively getting 'InnerMapPtr' again.
-
-        if (this->_resultEffects01.Num() > 0) // Re-check outer map (0x14025bfab)
+        if (this->_resultEffects01.Num() > 0)
         {
-            // We already have InnerMapPtr from Step 1, but to strictly follow the 
-            // disassembly flow which re-acquires the pointer:
-            TMap<int32, FOfferingModifierData>* ReAcquiredInnerMap = this->_resultEffects01.Find((uint8)type);
-
-            if (ReAcquiredInnerMap)
+            if (this->_resultEffects01.Find(type)->Contains(playerId))
             {
-                // Look for the specific player ID
-                // ASM: cmp dword [rdx+r8], ebp (0x14025c067)
-                FOfferingModifierData* PlayerData = ReAcquiredInnerMap->Find(playerId);
-                if (PlayerData)
-                {
-                    // ASM: addss xmm0, dword [rdi+0x28] (0x14025c1cd logic combined)
-                    result += PlayerData->Modifier;
-                }
+                result += this->_resultEffects01.Find(type)->Find(playerId)->Modifier;
             }
         }
     }
@@ -4572,86 +2605,38 @@ float GetOfferingsModification(EOfferingEffectType type, int32_t playerId)
 
 
 
-float GetOfferingsScoreModification(FScoreValue* scoreVal, int32_t playerID, EPlayerRole playerRole)
+float UDBDGameInstance::GetOfferingsScoreModification(FScoreValue* scoreVal, int32_t playerID, EPlayerRole playerRole) const
 {
-    // 14025c1f0: Initialize accumulator (xmm6 in ASM)
     float totalModification = 0.0f;
 
-    // 14025c210: Validation check
     if (scoreVal == nullptr)
     {
         return 0.0f;
     }
 
-    // 14025c22d: Initialize a TArray to store effect types. 
-    // ASM allocates space on stack and clears memory.
     TArray<EOfferingEffectType> EffectTypes;
+    FOffering::GetOfferingEffects(scoreVal, EffectTypes, playerRole);
 
-    // 14025c23d: Call static helper to populate the array
-    /* UNDEFINED ELEMENT - FOffering::GetOfferingEffects is likely a static game-specific function */
-    FOffering::GetOfferingEffects(scoreVal, &EffectTypes, playerRole);
-
-    // 14025c24f: Check if array has elements before iterating
-    if (EffectTypes.Num() > 0)
+    for (const EOfferingEffectType& Type : EffectTypes)
     {
-        // Iterate through the collected EffectTypes
-        // ASM: 14025c6d4 (loop start) to 14025c6d1 (cmp rsi, rbp)
-        for (const EOfferingEffectType& Type : EffectTypes)
+        if (this->_resultEffects01.Find(Type) == nullptr)
         {
-            // Check if the outer map has data
-            if (this->_resultEffects01.Num() == 0)
+            continue;
+        }
+
+        if (this->_resultEffects01.Find(Type)->Contains(-1))
+        {
+            totalModification += this->_resultEffects01.Find(Type)->Find(-1)->Modifier;
+        }
+
+        if (playerID != -1)
+        {
+            if (this->_resultEffects01.Find(Type)->Contains(playerID))
             {
-                continue;
-            }
-
-            // ---------------------------------------------------------
-            // Step 1: Find the inner map for the current EffectType
-            // ---------------------------------------------------------
-            // ASM: 14025c2a2 (Hash calculation for outer map)
-            TMap<int32, FOfferingModifierData>* InnerMapPtr = this->_resultEffects01.Find((uint8)Type);
-
-            if (InnerMapPtr)
-            {
-                // ---------------------------------------------------------
-                // Step 2: Retrieve Base/Global Modification (Key: -1)
-                // ---------------------------------------------------------
-                // ASM: 14025c3ac - cmp ..., 0xffffffff
-                const int32 GlobalKey = -1;
-                FOfferingModifierData* GlobalData = InnerMapPtr->Find(GlobalKey);
-
-                if (GlobalData)
-                {
-                    // ASM: 14025c3ae (accessing data) -> accumulated later
-                    totalModification += GlobalData->Modifier;
-                }
-
-                // ---------------------------------------------------------
-                // Step 3: Retrieve Player Specific Modification (Key: playerId)
-                // ---------------------------------------------------------
-                // ASM: 14025c4b6 - cmp playerID, -1
-                if (playerID != -1)
-                {
-                    // Note: The assembly actually performs the outer map lookup *again* here 
-                    // (see ASM 14025c4d0). In optimized C++, we would reuse 'InnerMapPtr', 
-                    // but strictly following the logic flow implies checking the structure again.
-                    // We will use the existing pointer for readability as the result is identical.
-
-                    // ASM: 14025c58b - cmp [rdx+r8], playerID
-                    FOfferingModifierData* PlayerData = InnerMapPtr->Find(playerID);
-
-                    if (PlayerData)
-                    {
-                        // ASM: 14025c6c9 - addss xmm6, dword [rax+0x28]
-                        totalModification += PlayerData->Modifier;
-                    }
-                }
+                totalModification += this->_resultEffects01.Find(Type)->Find(playerID)->Modifier;
             }
         }
     }
-
-    // 14025c6e9: Clean up TArray memory.
-    // In C++, the TArray destructor is called automatically here as EffectTypes goes out of scope.
-    // FMemory::Free(Data_2); 
 
     return totalModification;
 }
@@ -4659,45 +2644,24 @@ float GetOfferingsScoreModification(FScoreValue* scoreVal, int32_t playerID, EPl
 
 
 
-FName GetOfferingsValue(EOfferingEffectType type, int32_t playerId)
+FName UDBDGameInstance::GetOfferingsValue(EOfferingEffectType type, int32_t playerId) const
 {
-    // 14025c7eb: Default return value is NAME_None (0)
-    FName Result = NAME_None;
-
-    // Check if the outer map has data (ASM: 14025c77d)
     if (this->_resultEffects01.Num() == 0)
     {
-        return Result;
+        return NAME_None;
     }
 
-    // ---------------------------------------------------------
-    // Step 1: Find the inner map for the specific Offering Type
-    // ---------------------------------------------------------
-    // ASM: 14025c798 - Hash lookup for Type
-    TMap<int32, FOfferingModifierData>* InnerMapPtr = this->_resultEffects01.Find((uint8)type);
-
-    if (InnerMapPtr)
+    if (this->_resultEffects01.Find(type) == nullptr)
     {
-        // Note: The assembly at 14025c81d performs a redundant outer map lookup here 
-        // (likely due to compiler inlining or macro expansion in the original code), 
-        // but effectively it just proceeds to look up the playerId in the inner map.
-
-        // ---------------------------------------------------------
-        // Step 2: Retrieve Value for specific Player (Key: playerId)
-        // ---------------------------------------------------------
-        // ASM: 14025c8ad - Hashing playerId (rbp)
-        // ASM: 14025c8b3 - Inner Map Lookup
-        FOfferingModifierData* FoundData = InnerMapPtr->Find(playerId);
-
-        if (FoundData)
-        {
-            // ASM: 14025ca07 - mov rax, qword [rsi+0x20]
-            // Reads the FName at offset 0x20 relative to the element start
-            Result = FoundData->NameValue;
-        }
+        return NAME_None;
     }
 
-    return Result;
+    if (this->_resultEffects01.Find(type)->Contains(playerId))
+    {
+        return this->_resultEffects01.Find(type)->Find(playerId)->Value;
+    }
+
+    return NAME_None;
 }
 
 
@@ -4705,87 +2669,49 @@ FName GetOfferingsValue(EOfferingEffectType type, int32_t playerId)
 
 TSubclassOf<class UOnlineSession> UDBDGameInstance::GetOnlineSessionClass()
 {
-    // The disassembly explicitly loads the string "/Script/DeadByDaylight" 
-    // and calls GetPrivateStaticClass on UDBDOnlineSessionClient.
-    // In standard UE4 development, this is often wrapped in UDBDOnlineSessionClient::StaticClass(), 
-    // but here we call the underlying static function directly as seen in the assembly.
-
     class UClass* ResultClass = UDBDOnlineSessionClient::GetPrivateStaticClass(TEXT("/Script/DeadByDaylight"));
-
-    // Return the result (The compiler handles the implicit conversion to TSubclassOf<UOnlineSession>)
     return ResultClass;
 }
 
 
 
 
-class UOnlineSystemHandler* UDBDGameInstance::GetOnlineSystemHandler()
+class UOnlineSystemHandler* UDBDGameInstance::GetOnlineSystemHandler() const
 {
-    // Retrieve the stored Context System pointer
     class UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    /**
-     * The disassembly performs an inlined validity check here:
-     * 1. Checks if the pointer is not null.
-     * 2. Looks up the object in the global `GUObjectArray` using `InternalIndex`.
-     * 3. Checks the object flags (specifically bit 29, 0x20000000) to ensure it is not Unreachable/PendingKill.
-     * * In standard Unreal Engine C++, this logic is encapsulated by the global IsValid() function.
-     */
     if (IsValid(ContextSystem) == false)
     {
         return nullptr;
     }
 
-    // Return the OnlineSystemHandler stored within the valid ContextSystem
     return ContextSystem->m_OnlineSystemHandler;
 }
 
 
 
 
-FPlayerPersistentData* UDBDGameInstance::GetPlayerPersistentDataForPlayerState(class ADBDPlayerState* playerState)
+FPlayerPersistentData* UDBDGameInstance::GetPlayerPersistentDataForPlayerState(const class ADBDPlayerState* playerState) const
 {
-    // The disassembly performs a strict validity check on the playerState argument.
-    // It checks for nullptr, verifies the object exists in the global GUObjectArray, 
-    // and checks internal flags (likely EInternalObjectFlags::Unreachable or PendingKill).
-    // In UE4, this logic is encapsulated by the standard IsValid() function.
-    if (IsValid(playerState))
+    if (playerState == nullptr || playerState->IsPendingKill() == true || playerState->IsActorBeingDestroyed() == true || playerState->IsPendingKill() == true)
     {
-        // 1. A copy of the player's UniqueId (FUniqueNetIdRepl) is constructed on the stack.
-        //    (The assembly explicitly sets the vtable and increments the shared reference count).
-        // 2. The function accesses the _persistentData member (likely a UDBDPersistentData*).
-        // 3. It calls the GetPlayerPersistentData function, passing the ID by value (implied by the local copy construction).
-
-        return UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, playerState->UniqueId);
+        return nullptr;
     }
 
-    // Return nullptr if the player state is invalid
-    return nullptr;
+    return UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, playerState->UniqueId);
 }
 
 
 
 
-ADBDPlayerState* UDBDGameInstance::GetPrimaryPlayerState()
+ADBDPlayerState* UDBDGameInstance::GetPrimaryPlayerState() const
 {
-    // Call the base UGameInstance function to retrieve the Primary Player Controller
     class APlayerController* PrimaryPlayerController = this->GetPrimaryPlayerController();
-
-    /**
-     * The disassembly performs an inlined validity check:
-     * 1. Checks if PrimaryPlayerController is not null.
-     * 2. Verifies the object exists in GUObjectArray.
-     * 3. Checks for EInternalObjectFlags::Unreachable and PendingKill flags.
-     * This is standard Unreal Engine safety encapsulated by IsValid().
-     */
-    if (IsValid(PrimaryPlayerController))
+    if (PrimaryPlayerController == nullptr || PrimaryPlayerController->IsPendingKill() == true || PrimaryPlayerController->IsActorBeingDestroyed() == true || PrimaryPlayerController->IsPendingKill() == true)
     {
-        // Retrieve the PlayerState (offset 0x3a0 in AController) and safely cast it to ADBDPlayerState.
-        // The assembly uses a tail call to 'SafeCast', which is functionally equivalent to UE4's Cast<T>.
-        return Cast<class ADBDPlayerState>(PrimaryPlayerController->PlayerState);
+        return nullptr;
     }
 
-    return nullptr;
+    return SafeCast<class ADBDPlayerState>(PrimaryPlayerController->PlayerState);
 }
 
 
@@ -4793,36 +2719,18 @@ ADBDPlayerState* UDBDGameInstance::GetPrimaryPlayerState()
 
 int32 UDBDGameInstance::GetRandomCamperIndex()
 {
-    // Retrieve the Design Tunables instance
     class UDBDDesignTunables* Tunables = this->DesignTunables;
-
-    // Initialize a local array to store character descriptions.
-    // The disassembly shows manual stack allocation and initialization to 0, 
-    // which corresponds to the default constructor of TArray.
     TArray<const class FCharacterDescription*> CharacterList;
-
-    /**
-     * Call GetCharactersByRole.
-     * Argument 2 (Role): 0x2 corresponds to VE_Camper (Survivor).
-     * Argument 3 (UnkBool): 0 (False).
-     */
-    UDBDDesignTunables::GetCharactersByRole(Tunables, CharacterList, 0x2 /* VE_Camper */, false);
+    UDBDDesignTunables::GetCharactersByRole(Tunables, CharacterList, EPlayerRole::VE_Camper, false);
 
     int32 ArrayNum = CharacterList.Num();
     int32 SelectedIndex = 0;
 
-    // If we have characters, pick a random one
     if (ArrayNum > 0)
     {
-        // The disassembly uses std::rand() explicitly with float normalization.
-        // Logic: Index = floor( (rand() / RAND_MAX) * ArrayNum )
-        // 0.000030518509f is equivalent to (1.0 / 32767.0).
         int32 RandomVal = std::rand();
         float NormalizedRandom = (float)RandomVal * 0.000030518509f;
         int32 CalculatedIndex = (int32)(NormalizedRandom * (float)ArrayNum);
-
-        // Clamp logic seen in assembly: if (CalculatedIndex <= ArrayNum - 1) SelectedIndex = CalculatedIndex;
-        // This effectively ensures we don't go out of bounds if float precision acts up.
         int32 MaxIndex = ArrayNum - 1;
         if (CalculatedIndex <= MaxIndex)
         {
@@ -4833,23 +2741,8 @@ int32 UDBDGameInstance::GetRandomCamperIndex()
             SelectedIndex = MaxIndex;
         }
     }
-    else
-    {
-        // Fallback index is 0 if array is empty (Note: This risks a crash if Data is null, 
-        // implies DesignTunables is expected to always return valid data).
-        SelectedIndex = 0;
-    }
 
-    // Retrieve the pointer from the array
-    const class FCharacterDescription* SelectedCharDesc = CharacterList[SelectedIndex];
-
-    // Access the integer at Offset 0x8 from the struct.
-    // Assuming this field is the Character Index or ID.
-    // mov ebx, dword [rax+0x8]
-    int32 CharacterIndex = SelectedCharDesc->CharacterIndex;
-
-    // The TArray destructor will automatically be called here, invoking FMemory::Free on CharacterList.Data.
-    return CharacterIndex;
+    return CharacterList[SelectedIndex]->CharacterIndex;
 }
 
 
@@ -4857,57 +2750,19 @@ int32 UDBDGameInstance::GetRandomCamperIndex()
 
 int32 UDBDGameInstance::GetRandomSlasherIndex()
 {
-    // Retrieve the DesignTunables instance stored in this GameInstance (Offset 0xF0)
     class UDBDDesignTunables* DesignTunables = this->DesignTunables;
-
-    // Prepare an array to hold the character descriptions. 
-    // In the disassembly, this is allocated on the stack [rsp+0x20] and zeroed out.
-    // TArray destructor will handle the FMemory::Free call seen at the end of the disassembly.
     TArray<const class FCharacterDescription*> ReturnArray;
+    UDBDDesignTunables::GetCharactersByRole(DesignTunables, ReturnArray, EPlayerRole::VE_Slasher, false);
 
-    /**
-     * Call UDBDDesignTunables::GetCharactersByRole to populate the array.
-     * Arguments based on registers:
-     * RCX (Arg1): DesignTunables instance.
-     * RDX (Arg2): Address of ReturnArray.
-     * R8  (Arg3): 0x1. This corresponds to the Role. In this context, 0x1 is VE_Slasher.
-     * R9  (Arg4): 0x0. Boolean flag (False).
-     */
-    UDBDDesignTunables::GetCharactersByRole(DesignTunables, ReturnArray, 0x1 /* VE_Slasher */, false);
-
-    // Get the number of elements in the array
     int32 ArrayNum = ReturnArray.Num();
-
-    // This variable will hold the final calculated index (rcx/v4 in disassembly)
     int32 TargetIndex = 0;
 
-    // Verify if the array is not empty
-    if (ArrayNum <= 0)
+    if (ArrayNum > 0)
     {
-        // If the array is empty, default to index 0
-        TargetIndex = 0;
-    }
-    else
-    {
-        // Generate a random integer using the standard C library rand()
-        // 0x14025ded7: call qword [rel rand]
         int32 RandomVal = std::rand();
-
-        // Prepare the upper bound for the index (ArrayNum - 1)
-        int32 MaxIndex = ArrayNum - 1;
-
-        // Perform floating point normalization.
-        // The constant 3.05185094e-05f found in assembly (0x38000100) is equivalent to (1.0 / 32767.0).
-        // This normalizes the random value to a 0.0 - 1.0 range.
         float NormalizedRandom = (float)RandomVal * 0.000030518509f;
-
-        // Scale the normalized float by the ArrayNum and truncate to int32
-        // 0x14025defa: cvttss2si eax, xmm2
         int32 CalculatedIndex = (int32)(NormalizedRandom * (float)ArrayNum);
-
-        // Bounds checking logic
-        // 0x14025defe: cmp eax, ecx (CalculatedIndex, MaxIndex)
-        // 0x14025df00: cmovle ecx, eax
+        int32 MaxIndex = ArrayNum - 1;
         if (CalculatedIndex <= MaxIndex)
         {
             TargetIndex = CalculatedIndex;
@@ -4918,38 +2773,20 @@ int32 UDBDGameInstance::GetRandomSlasherIndex()
         }
     }
 
-    // Retrieve the pointer to the character description from the array data
-    // 0x14025df0f: mov rax, qword [rcx+rax*8]
-    const class FCharacterDescription* SelectedCharacter = ReturnArray[TargetIndex];
-
-    // Access the integer at offset 0x8 of the FCharacterDescription structure.
-    // Based on the similar function provided, this is the CharacterIndex.
-    // 0x14025df13: mov ebx, dword [rax+0x8]
-    int32 CharacterIndex = SelectedCharacter->CharacterIndex;
-
-    // The logic at 0x14025df1b (FMemory::Free) is automatically handled by the TArray destructor
-    // when ReturnArray goes out of scope here.
-
-    return CharacterIndex;
+    return ReturnArray[TargetIndex]->CharacterIndex;
 }
 
 
 
 
-URootMovie* UDBDGameInstance::GetRootMovie()
+URootMovie* UDBDGameInstance::GetRootMovie() const
 {
-    // Retrieve the GameFlowContextSystem pointer from the current instance.
-    // Based on disassembly offset 0x3b0.
     UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    // Verify if the ContextSystem is valid before accessing its members.
     if (ContextSystem == nullptr)
     {
         return nullptr;
     }
 
-    // Return the RootMovie member from the ContextSystem.
-    // Based on disassembly offset 0x88.
     return ContextSystem->m_RootMovie;
 }
 
@@ -4958,25 +2795,10 @@ URootMovie* UDBDGameInstance::GetRootMovie()
 
 USequencer* UDBDGameInstance::GetSacrificeSequencer()
 {
-    // Check if the pointer exists.
-    // If it exists, we must also check the global object array flags to ensure the object is not marked as Unreachable (Bit 29 in UE4.13).
-    // The IsValid() function covers these checks (Null, PendingKill, Unreachable).
-    if (this->_sacrificeSequencer == nullptr || IsValid(this->_sacrificeSequencer) == false)
+    if (this->_sacrificeSequencer == nullptr || this->_sacrificeSequencer->IsPendingKill() == true)
     {
-        // Prepare the name for the new object.
         FName SequencerName = FName(TEXT("SacrificeSequencer"));
-
-        // Validation check for the name.
-        // This logic is internally part of the object creation process in Debug builds to prevent bad constructor usage.
-        if (SequencerName == NAME_None)
-        {
-            FObjectInitializer::AssertIfInConstructor(this, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-        }
-
-        // Create the new USequencer object.
-        // The disassembly calls StaticConstructObject_Internal directly, which is the internal implementation wrapped by NewObject.
-        // Parameters: Class, Outer (this), Name, Flags (RF_NoFlags).
-        this->_sacrificeSequencer = NewObject<USequencer>(this, USequencer::StaticClass(), SequencerName, RF_NoFlags);
+        this->_sacrificeSequencer = NewObject<USequencer>(this, SequencerName, RF_NoFlags);
     }
 
     return this->_sacrificeSequencer;
@@ -4985,30 +2807,20 @@ USequencer* UDBDGameInstance::GetSacrificeSequencer()
 
 
 
-UScreenController* UDBDGameInstance::GetScreenController()
+UScreenController* UDBDGameInstance::GetScreenController() const
 {
-    // Retrieve the ContextSystem from the current instance.
-    // Based on disassembly offset 0x3b0.
     UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    // Verify if ContextSystem is valid before proceeding.
     if (ContextSystem == nullptr)
     {
         return nullptr;
     }
 
-    // Retrieve the RootMovie from the ContextSystem.
-    // Based on disassembly offset 0x88.
     URootMovie* RootMovie = ContextSystem->m_RootMovie;
-
-    // Verify if RootMovie is valid before accessing the controller.
     if (RootMovie == nullptr)
     {
         return nullptr;
     }
 
-    // Return the ScreenController member from the RootMovie.
-    // Based on disassembly offset 0x90.
     return RootMovie->m_ScreenController;
 }
 
@@ -5017,90 +2829,76 @@ UScreenController* UDBDGameInstance::GetScreenController()
 
 void UDBDGameInstance::HandleDisconnectError()
 {
-    // Check if there is an active disconnect error.
-    // DisconnectError is an enum, 0 implies None.
-    if (this->DisconnectError == EDisconnectError::None)
+    if (this->DisconnectError == EDisconnectErrors::None)
     {
         return;
     }
 
-    // Switch based on the specific error code.
-    // The jump table in disassembly subtracts 1 from the error value, implying 1-based indices for these errors.
     switch (this->DisconnectError)
     {
-        case EDisconnectError::SteamAuthFailure: // Value 1
+        case EDisconnectErrors::SteamAuthFailure:
         {
-            this->ShowSystemPrompt(0x5D); // 93
+            this->ShowSystemPrompt(0x5D);
             break;
         }
-        case EDisconnectError::SteamAuthFailureKickedFromServer: // Value 2
+        case EDisconnectErrors::SteamAuthFailureKickedFromServer:
         {
-            this->ShowSystemPrompt(0x5E); // 94
+            this->ShowSystemPrompt(0x5E);
             break;
         }
-        case EDisconnectError::EACServerValidationFailure: // Value 3
+        case EDisconnectErrors::EACServerValidationFailure:
         {
-            this->ShowSystemPrompt(0x5F); // 95
+            this->ShowSystemPrompt(0x5F);
             break;
         }
-        case EDisconnectError::EACValidationFailureKickedFromServer: // Value 4
+        case EDisconnectErrors::EACValidationFailureKickedFromServer:
         {
-            this->ShowSystemPrompt(0x60); // 96
+            this->ShowSystemPrompt(0x60);
             break;
         }
-        case EDisconnectError::EACClientNotRunning: // Value 5
+        case EDisconnectErrors::EACClientNotRunning:
         {
-            this->ShowSystemPrompt(0x5B); // 91
+            this->ShowSystemPrompt(0x5B);
             break;
         }
-        case EDisconnectError::EACClientIntegrityViolation: // Value 6
+        case EDisconnectErrors::EACClientIntegrityViolation:
         {
-            this->ShowSystemPrompt(0x5A); // 90
+            this->ShowSystemPrompt(0x5A);
             break;
         }
-        case EDisconnectError::PlayerRemovedOnSuspend: // Value 7
+        case EDisconnectErrors::PlayerRemovedOnSuspend:
         {
-            this->ShowSystemPrompt(0x6F); // 111
+            this->ShowSystemPrompt(0x6F);
             break;
         }
-        case EDisconnectError::LostConnectionToProfileService: // Value 9
+        case EDisconnectErrors::LostConnectionToProfileService:
         {
-            // This case involves a callback delegate.
-            // It first checks if the main profile is currently NOT signed in.
             bool bIsSignedOut = !this->IsMainProfileSignedIn(true);
-
-            // Bind a lambda to an FSimpleDelegate.
-            // The disassembly shows the construction of a TBaseFunctorDelegateInstance (Lambda).
-            // The lambda captures 'this' and the 'bIsSignedOut' boolean result.
-            // The actual body of the lambda corresponds to the function address _lambda_... which is separate from this disassembly block.
             FSimpleDelegate OnClosedDelegate;
             OnClosedDelegate.BindLambda([this, bIsSignedOut]()
-                {
-                    /* UNDEFINED ELEMENT: Lambda Body Logic Hidden in Disassembly (likely separate function address) */
-                });
-
-            this->ShowSystemPromptWithCallback(0x7D, OnClosedDelegate); // 125
+            {
+                this->DBD_GotoSplashScreen(bIsSignedOut);
+            });
+            this->ShowSystemPromptWithCallback(0x7D, OnClosedDelegate);
             break;
         }
-        case EDisconnectError::MirrorsUnscheduledSessionDestruction: // Value 10
+        case EDisconnectErrors::MirrorsUnscheduledSessionDestruction:
         {
-            this->ShowSystemPrompt(0x77); // 119
+            this->ShowSystemPrompt(0x77);
             break;
         }
-        case EDisconnectError::SessionKilledByMirrors: // Value 11
+        case EDisconnectErrors::SessionKilledByMirrors:
         {
-            this->ShowSystemPrompt(0x85); // 133
+            this->ShowSystemPrompt(0x85);
             break;
         }
         default:
         {
-            // Default case handles errors that do not require a specific prompt or fall through.
             break;
         }
     }
 
-    // Reset the error state to None after handling.
-    this->DisconnectError = EDisconnectError::None;
+    this->DisconnectError = EDisconnectErrors::None;
 }
 
 
@@ -5108,38 +2906,25 @@ void UDBDGameInstance::HandleDisconnectError()
 
 bool UDBDGameInstance::HasDetectedNetworkConnectionFailure()
 {
-    // Return the value of the _networkFailureDetected member variable.
-    // Based on disassembly offset 0x608.
     return this->_networkFailureDetected;
 }
 
 
 
 
-bool UDBDGameInstance::HasOfferingOfType(EOfferingEffectType type)
+bool UDBDGameInstance::HasOfferingOfType(EOfferingEffectType type) const
 {
-    // The logic below corresponds to the internal implementation of TMap::Contains.
-    // The disassembly manually calculates the hash for the 'type' key, retrieves the bucket,
-    // and traverses the element chain to check for existence.
-    // Member: _resultEffects01 (Likely TMap<EOfferingEffectType, FNonTrivialStruct>) based on element size 0x60.
     return this->_resultEffects01.Contains(type);
 }
 
 
 
 
-bool UDBDGameInstance::HasOfferingOfType(EOfferingEffectType type, int32_t playerId)
+bool UDBDGameInstance::HasOfferingOfType(EOfferingEffectType type, int32_t playerId) const
 {
-    // Perform a lookup in the outer map using the Offering Type.
-    // _resultEffects01 appears to be TMap<EOfferingEffectType, TMap<int32, FNonTrivialStruct>>.
-    // The Find() method returns a pointer to the Value (the inner map) if the Key exists, or nullptr otherwise.
-    const TMap<EOfferingEffectType, TMap<int32, FNonTrivialStruct>>* PlayerEffectsMap = this->_resultEffects01.Find(type);
-
-    // If the offering type exists in the map...
-    if (PlayerEffectsMap)
+    const TMap<int32, FOfferingEffect>* PlayerEffectsMap = this->_resultEffects01.Find(type);
+    if (PlayerEffectsMap != nullptr)
     {
-        // ...check if the specific playerId exists within the inner container.
-        // The disassembly checks the Key (offset 0 of the inner element) against the playerId.
         return PlayerEffectsMap->Contains(playerId);
     }
 
@@ -5151,98 +2936,61 @@ bool UDBDGameInstance::HasOfferingOfType(EOfferingEffectType type, int32_t playe
 
 void UDBDGameInstance::Init()
 {
-    // Call parent class Init (UGameInstance).
     Super::Init();
 
-    // Bind the BeginLoadingScreen function to the PreLoadMap delegate.
     FCoreUObjectDelegates::PreLoadMap.AddUObject(this, &UDBDGameInstance::BeginLoadingScreen);
+    FCoreUObjectDelegates::PostLoadMap.AddUObject(this, &UDBDGameInstance::EndLoadingScreen);
 
-    // Bind a function to PostLoadMap. 
-    // Note: The disassembly explicitly references 'AddStructReferencedObjectsOrNot<FA2CSPose>' here.
-    // In a standard GameInstance, this slot is often used for EndLoadingScreen, but we strictly follow the disassembly symbols.
-    FCoreUObjectDelegates::PostLoadMap.AddUObject(this, &UDBDGameInstance::AddStructReferencedObjectsOrNot<FA2CSPose>);
-
-    // Load the "OnlinePresence" module (interfaces via FAdvertising based on disassembly symbols).
-    FAdvertising& AdvertisingModule = FModuleManager::LoadModuleChecked<FAdvertising>(TEXT("OnlinePresence"));
-
-    // Call a virtual function at offset 0x50 on the loaded module.
-    // 0x50 = 80 decimal, which is index 10 in a 8-byte pointer vtable.
-    /* UNDEFINED VTABLE: Calling virtual function at index 10 */
-    (*reinterpret_cast<void(**)(FAdvertising*)>(AdvertisingModule.vtable)[10])(&AdvertisingModule);
+    IOnlinePresencePlugin& OnlinePresence = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
+    OnlinePresence.Initialize();
 
     this->StartGameEventSystem();
 
-    // Lazy initialization of the SoundEventSystem.
     if (this->_soundEventSystem == nullptr)
     {
         this->_soundEventSystem = new SoundEventSystem();
     }
 
-    // Initialize various subsystems.
     this->StartPersistenData();
     this->StartPlayerDataFacade();
     this->StartDesignTunables();
     this->StartRegionFinder();
     this->StartKeyDisplayInfo();
 
-    // Call a function from an anonymous namespace (likely a static helper in the cpp file).
     CreateDumpThread();
 
     this->CreateEACInterface();
     this->InitializeInteractionProficiencies();
 
-    // Create transient objects. 
-    // The disassembly passes GetTransientPackage() as the Outer to StaticConstructObject.
     this->_theHud = NewObject<UDBDHud>(GetTransientPackage());
-
-    if (this->RegionFinder)
-    {
-        this->RegionFinder->PingRegions();
-    }
+    this->RegionFinder->PingRegions();
 
     this->PlayerProfileDAL = NewObject<UPlayerProfileDAL>(GetTransientPackage());
     this->_mapActorDB = NewObject<UMapActorDB>(GetTransientPackage());
 
-    // World Context initialization logic.
-    // Check if the WorldType is PIE (Play In Editor, Value 3).
     if (this->WorldContext && this->WorldContext->WorldType == EWorldType::PIE)
     {
         this->InitAnalogCursor();
         this->StartContextSystem();
-
-        UBloodwebManager* BloodWeb = this->GetBloodWebManager();
-        if (BloodWeb)
-        {
-            BloodWeb->Init(this, this->DesignTunables);
-        }
+        this->GetBloodWebManager()->Init(this, this->DesignTunables);
     }
     else
     {
-        // If not PIE, apply game user settings.
-        if (GEngine)
+        UDBDGameUserSettings* GameUserSettings = Cast<UDBDGameUserSettings>(GEngine->GetGameUserSettings());
+        if (IsValid(GameUserSettings))
         {
-            UDBDGameUserSettings* GameUserSettings = Cast<UDBDGameUserSettings>(GEngine->GetGameUserSettings());
-            if (GameUserSettings)
-            {
-                GameUserSettings->ApplyOptions();
-            }
+            GameUserSettings->ApplyOptions();
         }
     }
 
-    // Bind delegates for OnlinePresence events.
-    // The module is retrieved again here in disassembly.
-    FAdvertising& PresenceModule = FModuleManager::LoadModuleChecked<FAdvertising>(TEXT("OnlinePresence"));
+    IOnlinePresencePlugin& PresenceModule = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
     PresenceModule.InventoryUpdatedEvent.AddUObject(this, &UDBDGameInstance::OnCloudInventoryUpdated);
     PresenceModule.UpdatePluginStateEvent.AddUObject(this, &UDBDGameInstance::OnUpdatePluginStateEvent);
 
-    // Expand the PlayerIds array by 5 zero-initialized elements.
     this->PlayerIds.AddZeroed(5);
 
-    // Log the DBD Version Number if verbosity allows.
-    // 'GameFlow' appears to be a global logging category structure.
     if (GameFlow.Verbosity >= 5)
     {
-        // The disassembly manually constructs the log call, extracting the category name.
         UE_LOG(GameFlow, Log, TEXT("DBD Version Number: %s"), *GetDBDVersionNumber());
     }
 }
@@ -5252,35 +3000,16 @@ void UDBDGameInstance::Init()
 
 void UDBDGameInstance::InitAnalogCursor()
 {
-    // Check command line parameter to see if Analog Cursor should be disabled.
-    // Argument: -NoAnalogCursor
     if (FParse::Param(FCommandLine::Get(), TEXT("NoAnalogCursor")))
     {
         return;
     }
 
-    // Instantiate the FDBDAnalogCursor.
-    // The disassembly shows two allocations: one for the object (0xB0 bytes) and one for the reference controller (0x18 bytes).
-    // This indicates the use of MakeShareable (wrapping a new raw pointer) rather than MakeShared (single allocation).
-    // FDBDAnalogCursor likely inherits from TSharedFromThis, as indicated by the call to EnableSharedFromThis.
     this->AnalogCursor = MakeShareable(new FDBDAnalogCursor());
-
-    // Configure the cursor if instantiation succeeded.
-    if (this->AnalogCursor.IsValid())
-    {
-        // Set the mode to 1. 
-        // Based on context and standard analog cursor implementations, 1 likely represents 'Direct' or 'Analog' mode.
-        this->AnalogCursor->SetMode((FAnalogCursor::EMode)1);
-
-        // Set the dead zone to 0.3.
-        this->AnalogCursor->SetDeadZone(0.3f);
-
-        // Pass the current GameInstance to the cursor.
-        this->AnalogCursor->SetGameInstance(this);
-
-        // Perform initial update.
-        this->AnalogCursor->UpdateCursor();
-    }
+    this->AnalogCursor->SetMode(AnalogCursorMode::Direct);
+    this->AnalogCursor->SetDeadZone(0.3f);
+    this->AnalogCursor->SetGameInstance(this);
+    this->AnalogCursor->UpdateCursor();
 }
 
 
@@ -5288,68 +3017,35 @@ void UDBDGameInstance::InitAnalogCursor()
 
 void UDBDGameInstance::InitProceduralGenerationData()
 {
-    // Initialize the path string.
-    // Address: 140264eb6 (String Conversion)
-    // The string literal is: "ProceduralGenerationData'/Game/ProceduralLevelGeneration/ProceduralGenerationData.ProceduralGenerationData'"
-    FString Path = TEXT("ProceduralGenerationData'/Game/ProceduralLevelGeneration/ProceduralGenerationData.ProceduralGenerationData'");
+    FString Path = "ProceduralGenerationData'/Game/ProceduralLevelGeneration/ProceduralGenerationData.ProceduralGenerationData'";
 
-    // Create the Asset Reference (UE 4.13 uses FStringAssetReference).
-    // Address: 140264edb (FStringAssetReference::SetPath)
     FStringAssetReference TargetToStream;
     TargetToStream.SetPath(Path);
 
-    // Prepare the callback lambda for the async load.
-    // Address: 140264f47 (operator new for lambda capture)
-    // The code captures 'TargetToStream' (Path_2 in disassembly) by value into the lambda.
-    // Address: 140264f7a (Callback assignment)
-    // The actual body of the lambda is located at the function pointer passed to the TFunction 
-    // (symbol: UE4Function_Private::TFunctionRefCaller...::Call), which is not fully detailed in the snippet.
     TFunction<void()> Callback = [TargetToStream]()
+    {
+        UObject* LoadedObject = TargetToStream.TryLoad();
+        if (IsValid(LoadedObject))
         {
-            /* UNDEFINED ELEMENT - The body of this lambda is external to the provided disassembly snippet. */
-            /* Typically, this would involve casting the loaded object and assigning it to a member variable. */
-        };
+            LoadedObject->AddToRoot();
+        }
+    };
 
-    // Request the Async Load using the StreamableManager.
-    // Address: 140264f86 (FStreamableManager::RequestAsyncLoad)
-    // Argument 0xFFFFFFFF indicates the priority (MAX_uint32), effectively standard/high priority.
-    this->AssetLoader.RequestAsyncLoad(TargetToStream, Callback);
+    this->AssetLoader.RequestAsyncLoad(TargetToStream, MoveTemp(Callback), -1);
 }
 
 
 
 
-void UDBDGameInstance::InitSaveValidation(FPlayerSavedProfileData* checkData)
+void UDBDGameInstance::InitSaveValidation(const FPlayerSavedProfileData* checkData)
 {
-    // Create a temporary validation data object from the provided profile data.
-    // Address: 140265027
     FSaveValidationData TempValidationData(checkData);
-
-    // Update the local member variable.
-    // The disassembly shows explicit Move Semantics for the PlayerUID (pointer stealing)
-    // and an operator= call for the CharacterData (TSet/TMap). 
-    // This is effectively a move assignment.
-    // Address: 14026503b - 14026506b
     this->_localSaveValidationData = MoveTemp(TempValidationData);
 
-    // Log the initialization if the Verbosity level is high enough (Verbose = 5).
-    // Address: 140265089 (cmp byte [rel GameFlow], 0x5)
-    if (UE_LOG_ACTIVE(GameFlow, Verbose))
+    if (GameFlow.Verbosity >= 5)
     {
-        // Handle potential empty string for the log. 
-        // Address: 140265092
-        const TCHAR* UIDString = TEXT("");
-        if (this->_localSaveValidationData.PlayerUID.Len() > 0)
-        {
-            UIDString = *this->_localSaveValidationData.PlayerUID;
-        }
-
-        // Address: 1402650d8
-        UE_LOG(GameFlow, Verbose, TEXT("Save validation data initialized. UID: %s"), UIDString);
+        UE_LOG(GameFlow, Log, TEXT("Save validation data initialized. UID: %s"), *this->_localSaveValidationData.PlayerUID);
     }
-
-    // The destructor for TempValidationData is called here as it goes out of scope.
-    // Address: 140265075 (TMap/Set cleanup), 14026507a (String cleanup)
 }
 
 
@@ -5357,17 +3053,9 @@ void UDBDGameInstance::InitSaveValidation(FPlayerSavedProfileData* checkData)
 
 void UDBDGameInstance::InitializeFence(ANetworkFenceActor* fence)
 {
-    // Check if the fence is currently null.
-    // Address: 14026546e (operator== called with nullptr)
-    // The disassembly checks if the existing weak pointer is equal to null (0).
     if (this->_localFence == nullptr)
     {
-        // Assign the provided fence actor to the local weak pointer.
-        // Address: 140265481 (FWeakObjectPtr::operator=)
         this->_localFence = fence;
-
-        // Broadcast that the fence has been initialized.
-        // Address: 14026548d (Delegate Broadcast)
         this->OnFenceInitialized.Broadcast();
     }
 }
@@ -5377,46 +3065,28 @@ void UDBDGameInstance::InitializeFence(ANetworkFenceActor* fence)
 
 void UDBDGameInstance::InitializeInteractionProficiencies()
 {
-    // Reset the interaction proficiencies array.
-    // Address: 1402654da
     this->_interactionProficiencies.Empty();
 
-    // Check if DesignTunables is valid.
-    // Address: 1402654f5
-    if (this->DesignTunables == nullptr)
+    if (IsValid(this->DesignTunables) == false)
     {
         return;
     }
 
-    // Retrieve the Interaction Proficiencies DataTable from DesignTunables.
-    // The disassembly performs a TMap/TSet lookup on _databases using a string key.
-    // Address: 14026553e (FindId)
-    // The specific key string is not visible in the snippet (data_143585718), 
-    // but context implies "InteractionProficienciesDB".
-    static const FString DBKey = TEXT("InteractionProficienciesDB");
-
-    // Note: This assumes _databases is a TMap<FString, UDataTable*> or similar structure accessible here.
-    UDataTable* ProficiencyTable = nullptr;
-    auto* FoundEntry = this->DesignTunables->_databases.Find(DBKey);
-
-    // Address: 14026558b
-    if (FoundEntry)
-    {
-        ProficiencyTable = *FoundEntry; // Assuming the map value is the UDataTable*
-    }
-
-    if (ProficiencyTable == nullptr)
+    static const FString DBKey = TEXT("/Game/Data/InteractionProficienciesDB.InteractionProficienciesDB");
+    if (UDBDDesignTunables::_databases.Contains(DBKey) == false)
     {
         return;
     }
 
-    // Retrieve all rows from the DataTable.
-    // Address: 14026560d (UDataTable::GetAllRows)
+    UDataTable* ProficiencyTable = UDBDDesignTunables::_databases[DBKey];
+    if (IsValid(ProficiencyTable) == false)
+    {
+        return;
+    }
+
     TArray<FInteractionProficiencyProperties*> OutRowArray;
     ProficiencyTable->GetAllRows<FInteractionProficiencyProperties>(TEXT("<UDBDGameInstance::InitializeInteractionProficiencies>"), OutRowArray);
 
-    // Iterate through the properties.
-    // Loop starts at 140265632
     for (FInteractionProficiencyProperties* Row : OutRowArray)
     {
         if (Row == nullptr)
@@ -5424,45 +3094,20 @@ void UDBDGameInstance::InitializeInteractionProficiencies()
             continue;
         }
 
-        // Logic to validate the Soft Object Pointer (FStringAssetReference) before loading.
-        // The disassembly (14026564c - 14026572b) manually manipulates the internal 
-        // WeakObjectPtr and tag of the asset reference to check if it resolves.
-        // It explicitly skips the item if the object is not currently valid/resolvable in memory.
-
-        // Address: 1402656cd (ResolveObject)
-        if (Row->ProficiencyBlueprint.ResolveObject() == nullptr)
+        TAssetSubclassOf<UInteractionProficiency> ProficiencyBlueprint = Row->ProficiencyBlueprint;
+        if (ProficiencyBlueprint.IsNull())
         {
-            // Address: 14026572b (Jump if bl == 0)
             continue;
         }
 
-        // Prepare a temporary Asset Reference for loading.
-        // Address: 140265731
-        FStringAssetReference TargetAsset = Row->ProficiencyBlueprint;
-
-        // Synchronously load/retrieve the object. 
-        // Since we checked ResolveObject above, this ensures we get the UObject* safely.
-        // Address: 14026578b (FStreamableManager::SynchronousLoad)
-        UObject* LoadedObject = this->AssetLoader.SynchronousLoad(TargetAsset);
-
-        // Check if the loaded object is a Class.
-        // Address: 1402657e3 (UClass::GetPrivateStaticClass checks)
-        UClass* ProficiencyClass = Cast<UClass>(LoadedObject);
-
-        if (ProficiencyClass)
+        UObject* LoadedObject = this->AssetLoader.SynchronousLoad(ProficiencyBlueprint.ToStringReference());
+        if (IsValid(LoadedObject))
         {
-            // Instantiate the Interaction Proficiency object.
-            // Address: 140265841 (StaticConstructObject_Internal / NewObject)
+            UClass* ProficiencyClass = Cast<UClass>(LoadedObject);
             UInteractionProficiency* NewProficiency = NewObject<UInteractionProficiency>(this, ProficiencyClass);
-
-            if (NewProficiency)
+            if (IsValid(NewProficiency))
             {
-                // Initialize the new object with the row properties.
-                // Address: 140265881
                 NewProficiency->SetProperties(Row);
-
-                // Add to the GameInstance's array.
-                // Address: 14026589c
                 this->_interactionProficiencies.Add(NewProficiency);
             }
         }
@@ -5472,48 +3117,22 @@ void UDBDGameInstance::InitializeInteractionProficiencies()
 
 
 
-bool UDBDGameInstance::IsActorKnown(ADBDPlayer* knowledgePossessor, AActor* possiblyKnownActor)
+bool UDBDGameInstance::IsActorKnown(ADBDPlayer* knowledgePossessor, AActor* possiblyKnownActor) const
 {
-    // Validate the knowledge possessor.
-    // Address: 140265a8a (Null check), 140265a93 (Internal flags check)
-    if (IsValid(knowledgePossessor) == false)
+    if (IsValid(knowledgePossessor) == false || knowledgePossessor->IsActorBeingDestroyed() == true || IsValid(knowledgePossessor) == false || knowledgePossessor->IsValidImpl() == false)
     {
         return false;
     }
 
-    // Additional flag check present in disassembly (Offset 0x140, bit 0x4).
-    // This often corresponds to specific actor states like being destroyed or disconnected.
-    // Address: 140265ac4
-    /* UNDEFINED ELEMENT: if (knowledgePossessor->InternalFlags & 4) return false; */
-
-    // Retrieve the Perk Manager.
-    // Address: 140265b04
-    // Accesses the manager via the interface pointer located at offset 0x7a8.
-    UPerkManager* PerkManager = knowledgePossessor->GetPerkManager();
-    if (IsValid(PerkManager) == false)
+    if (IsValid(knowledgePossessor->GetPerkManager()) == false || knowledgePossessor->GetPerkManager()->HasPerkFlag(EGameplayModifierFlag::VE_DisruptAuraReading, EGameplayModifierSource::VE_All))
     {
         return false;
     }
 
-    // Check for Aura Reading Disruption.
-    // Address: 140265b69 (HasPerkFlag)
-    // 0x2C (44) = VE_DisruptAuraReading
-    // 0x04 (4)  = Context/VE_All
-    if (PerkManager->HasPerkFlag(EGameplayModifierFlag::VE_DisruptAuraReading, EGameplayModifierSource::VE_All))
-    {
-        return false;
-    }
-
-    // Iterate through all Actor Knowledge Collections.
-    // Address: 140265b76
     for (UActorKnowledgeCollection* Collection : this->_actorKnowledgeCollections)
     {
-        // Ensure the collection object is valid.
-        // Address: 140265b9a
         if (IsValid(Collection))
         {
-            // Check if the collection is available to the player and contains the target actor.
-            // Address: 140265bc9 (IsAvailable), 140265bd8 (Contains)
             if (Collection->IsAvailable(knowledgePossessor) && Collection->Contains(possiblyKnownActor))
             {
                 return true;
@@ -5529,28 +3148,17 @@ bool UDBDGameInstance::IsActorKnown(ADBDPlayer* knowledgePossessor, AActor* poss
 
 bool UDBDGameInstance::IsConnectedToNetwork()
 {
-    // Check the internal connection status variable.
-    // Address: 140265d36
-    // The comparison checks if status is 0x4. If so, it returns false.
-    // This implies 0x4 represents a 'Disconnected' or 'NoConnection' state.
     if (this->_ConnectionStatus == EOnlineServerConnectionStatus::Type::NoNetworkConnection)
     {
         return false;
     }
 
-    // Load the "OnlinePresence" module to check system-level connectivity.
-    // Address: 140265d5c
     IOnlinePresencePlugin& PresenceModule = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
-
-    // Call the virtual function at offset 0xA0 on the module interface.
-    // Address: 140265d67
-    if (!PresenceModule.IsConnected()) /* Offset 0xA0 */
+    if (PresenceModule.IsConnected() == false)
     {
         return false;
     }
 
-    // Finally, check if the main profile is explicitly signed in.
-    // Address: 140265d7b (Tail Call optimization in disassembly)
     return this->IsMainProfileSignedIn(true);
 }
 
@@ -5559,168 +3167,82 @@ bool UDBDGameInstance::IsConnectedToNetwork()
 
 bool UDBDGameInstance::IsMainProfileSignedIn(bool validatePresencePlugin)
 {
-    // Logic extracted from 0x1402661c0 - 0x140266202
-    // Checks if the presence plugin needs validation and attempts to call a specific function on it.
     if (validatePresencePlugin)
     {
-        const FName PresenceModuleName = FName("OnlinePresence");
-
-        // Load the module checked. The disassembly casts the result immediately to a class pointer with a specific vtable.
-        // Note: The specific class type (likely IOnlinePresencePlugin) and the function at vtable offset 0xA0 are not standard.
-        // The code assumes the module implements a specific interface.
-        class IModuleInterface& PresenceModule = FModuleManager::LoadModuleChecked<class IModuleInterface>(PresenceModuleName);
-
-        /* UNDEFINED VTABLE */
-        // The disassembly calls the function at [VTable + 0xA0]. 
-        // We treat this as an undefined element as the exact function name is lost in compilation.
-        /* UNDEFINED ELEMENT */
-        bool bIsPresenceValid = ((bool(*)(class IModuleInterface*))(*(void***)&PresenceModule)[20])(&PresenceModule);
-
-        if (bIsPresenceValid == false)
+        IOnlinePresencePlugin& PresenceModule = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
+        if (PresenceModule.IsConnected() == false)
         {
             return false;
         }
     }
 
-    // Logic extracted from 0x140266202 - 0x140266227
-    // Retrieve the Online Subsystem. 'SubsystemName' is initialized to NAME_None (memset 0).
     const FName SubsystemName = NAME_None;
     IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get(SubsystemName);
+    IOnlineIdentityPtr IdentityInterface = OnlineSubsystem->GetIdentityInterface();
 
-    // Retrieve the Identity Interface via VTable call [VTable + 0x70].
-    // UE4 signature: TSharedPtr<IOnlineIdentity, ESPMode::ThreadSafe> GetIdentityInterface() const;
-    TSharedPtr<IOnlineIdentity> IdentityInterface = OnlineSubsystem->GetIdentityInterface();
-
-    // Logic extracted from 0x140266227 onwards
-    // Check if the interface pointer is valid.
     if (IdentityInterface.IsValid())
     {
-        // 0x14026623a: Call [VTable + 0xD0]. This corresponds to GetLoginStatus(int32 LocalUserNum).
-        // Checks the status of the generic local user (0).
-        // 0x02 corresponds to ELoginStatus::LoggedIn.
-        const ELoginStatus::Type GenericLoginStatus = IdentityInterface->GetLoginStatus(0);
-
-        if (GenericLoginStatus == ELoginStatus::LoggedIn)
+        if (IdentityInterface->GetLoginStatus(0) == ELoginStatus::LoggedIn)
         {
             return true;
         }
 
-        // Logic extracted from 0x14026624d
-        // If the generic check fails, we try to check the specific UniqueNetId of the LocalPlayer.
         TSharedPtr<const FUniqueNetId> UniqueNetId = nullptr;
         ULocalPlayer* LocalPlayer = this->GetLocalPlayer();
-
         if (LocalPlayer)
         {
-            // 0x14026626a: GetCachedUniqueNetId returns a TSharedPtr<FUniqueNetId>.
             UniqueNetId = LocalPlayer->GetCachedUniqueNetId();
         }
         else
         {
-            // 0x1402662a5: If no LocalPlayer, call [VTable + 0xA8] on IdentityInterface.
-            // This corresponds to GetUniquePlayerId(int32 LocalUserNum).
             UniqueNetId = IdentityInterface->GetUniquePlayerId(0);
         }
 
-        // 0x1402662b3: Check if we successfully obtained a UniqueNetId.
         if (UniqueNetId.IsValid())
         {
-            // 0x1402662bd: Call [VTable + 0xC8]. This corresponds to GetLoginStatus(const FUniqueNetId& UserId).
-            const ELoginStatus::Type SpecificLoginStatus = IdentityInterface->GetLoginStatus(*UniqueNetId);
-
-            // 0x1402662cb: Compare the result with 0x02 (ELoginStatus::LoggedIn).
-            if (SpecificLoginStatus == ELoginStatus::LoggedIn)
+            if (IdentityInterface->GetLoginStatus(*UniqueNetId) == ELoginStatus::LoggedIn)
             {
                 return true;
             }
         }
     }
 
-    // Default return if checks fail or interfaces are invalid.
     return false;
 }
 
 
 
 
-bool UDBDGameInstance::IsSplashTransition(uint32 transitionId)
+bool UDBDGameInstance::IsSplashTransition(uint32 transitionId) const
 {
-    // Logic extracted from 0x140266b00
-    // This function validates if a given transitionId is considered a "Splash Transition" 
-    // based on specific numeric ranges.
-
-    // 0x140266b00: Check if transitionId is explicitly 0x2B (43).
-    if (transitionId == 0x2B)
-    {
-        return false;
-    }
-
-    // 0x140266b05: Check the lower bound.
-    // The assembly uses 'jbe' (Jump if Below or Equal), so we return false if the ID is <= 0x28 (40).
-    if (transitionId <= 0x28)
-    {
-        return false;
-    }
-
-    // 0x140266b0a: Check the upper bound.
-    // The assembly uses 'jae' (Jump if Above or Equal), so we return false if the ID is >= 0x2F (47).
-    if (transitionId >= 0x2F)
-    {
-        return false;
-    }
-
-    // 0x140266b0f: If the ID falls within the valid range (41-46, excluding 43), return true.
-    return true;
+    return transitionId != 0x2B && transitionId > 0x28 && transitionId < 0x2F;
 }
 
 
 
 
-bool UDBDGameInstance::JoinSession(ULocalPlayer* LocalPlayer, const FOnlineSessionSearchResult* SearchResult)
+bool UDBDGameInstance::JoinSession(ULocalPlayer* LocalPlayer, const FOnlineSessionSearchResult& SearchResult)
 {
-    // Retrieve the context system from the instance.
     UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    // 0x140266c49: Validate the ContextSystem.
-    // The disassembly explicitly checks the Global Object Array (GUObjectArray) flags (specifically 0x20000000)
-    // to ensure the object is not pending kill or unreachable. In UE4 C++, this is encapsulated by IsValid().
     if (IsValid(ContextSystem))
     {
-        // 0x140266c6b: Retrieve the Online System Handler from the context.
         UOnlineSystemHandler* OnlineSystemHandler = ContextSystem->m_OnlineSystemHandler;
-
-        // 0x140266c7a: Validate the OnlineSystemHandler using the same object flag check.
         if (IsValid(OnlineSystemHandler))
         {
-            // 0x140266ca1: Initialize the target session name.
-            // The disassembly points to data_143621a20 (likely "GameSession" or equivalent constant).
-            // We use standard NAME_GameSession here as a placeholder for the specific static name.
-            FName SessionName = NAME_GameSession;
-
-            // 0x140266cba: Initialize GameType value to -1 (0xffffffff).
+            FName SessionName = GameSessionName;
             int32 GameType = -1;
-
-            // 0x140266cc2: Create FName for "GAMETYPE".
             const FName GameTypeKey = FName("GAMETYPE");
+            SearchResult.Session.SessionSettings.Get<int32>(GameTypeKey, GameType);
 
-            // 0x140266cd3: specific FOnlineSessionSettings::Get<int32> call.
-            // Retrieves the GAMETYPE setting from the SearchResult.
-            SearchResult->Session.SessionSettings.Get(GameTypeKey, GameType);
-
-            // 0x140266cd8: Check if the GameType is 2.
             if (GameType == 2)
             {
-                // 0x140266ce6: If GameType is 2, switch the session name.
-                // The disassembly points to data_143621a28 (likely "PartySession" or equivalent constant).
-                SessionName = NAME_PartySession;
+                SessionName = PartySessionName;
             }
 
-            // 0x140266cf1: Call JoinSession on the handler.
             return OnlineSystemHandler->JoinSession(LocalPlayer, SessionName, SearchResult);
         }
     }
 
-    // 0x140266d0c: Return false if systems are invalid or join fails.
     return false;
 }
 
@@ -5729,45 +3251,23 @@ bool UDBDGameInstance::JoinSession(ULocalPlayer* LocalPlayer, const FOnlineSessi
 
 void UDBDGameInstance::MuteGameAudio(bool _shouldMute)
 {
-    // Logic extracted from 0x140268300
-    // 0x140268313: Call [VTable + 0x108] (GetWorld).
     if (this->GetWorld())
     {
-        // 0x14026832d: Call GetWorld() again to pass it to GetFirstLocalPlayerController.
-        class UWorld* World = this->GetWorld();
-
-        // 0x14026833d: Get the first local player controller.
-        class APlayerController* FirstLocalPlayerController = UEngine::GetFirstLocalPlayerController(GEngine, World);
-
-        // 0x140268345: Check if the controller is valid.
+        UWorld* World = this->GetWorld();
+        APlayerController* FirstLocalPlayerController = UEngine::GetFirstLocalPlayerController(GEngine, World);
         if (FirstLocalPlayerController)
         {
-            // 0x140268350 - 0x140268397: Construct the event name string.
-            // The disassembly manually resizes an array/string buffer and memcopies the wide string literal into it.
-            // This is equivalent to constructing an FString in C++.
             FString EventName;
-
             if (_shouldMute)
             {
-                // 0x140268373: "AudioEvent_Master_Mute_ON"
                 EventName = TEXT("AudioEvent_Master_Mute_ON");
             }
             else
             {
-                // 0x140268390: "AudioEvent_Master_Mute_OFF"
                 EventName = TEXT("AudioEvent_Master_Mute_OFF");
             }
 
-            // 0x1402683a1: Get the AkAudioDevice singleton.
-            FAkAudioDevice* AudioDevice = FAkAudioDevice::Get();
-
-            // 0x1402683c2: Post the event to Wwise.
-            // Note: The disassembly passes the FString (or its internal array) pointer.
-            // FAkAudioDevice::PostEvent typically takes the EventName as a string and the actor.
-            if (AudioDevice)
-            {
-                AudioDevice->PostEvent(EventName, FirstLocalPlayerController, 0, nullptr, nullptr);
-            }
+            FAkAudioDevice::Get()->PostEvent(EventName, FirstLocalPlayerController, 0, nullptr, nullptr, false);
         }
     }
 }
@@ -5777,11 +3277,6 @@ void UDBDGameInstance::MuteGameAudio(bool _shouldMute)
 
 void UDBDGameInstance::NotifyPlayerDisconnect(class ADBDPlayer* player)
 {
-    // Logic extracted from 0x1402683f0
-    // The disassembly shows the preparation of a parameter struct containing the 'player' argument,
-    // followed by a call to ProcessMulticastDelegate on the member variable at offset 0x2F8.
-    // This corresponds to broadcasting a dynamic multicast delegate named OnPlayerDisconnect.
-
     this->OnPlayerDisconnect.Broadcast(player);
 }
 
@@ -5790,89 +3285,52 @@ void UDBDGameInstance::NotifyPlayerDisconnect(class ADBDPlayer* player)
 
 void UDBDGameInstance::OfferingSequenceDone()
 {
-    // Logic extracted from 0x140268410 - 0x140268456
-    // Debug logging block triggered if GameFlow verbosity is >= 5.
-    // Checks global GameFlow settings and logs the function call.
     if (GameFlow.Verbosity >= 5)
     {
-        UE_LOG(LogDBD, Log, TEXT("UDBDGameInstance::OfferingSequenceDone"));
+        UE_LOG(GameFlow, Log, TEXT("UDBDGameInstance::OfferingSequenceDone"));
     }
 
-    // 0x140268456: Check if the simulation flow is active.
     if (this->_simulationFlow != false)
     {
         return;
     }
 
-    // 0x14026846b: Retrieve the OfferingHandler and process offerings.
-    UOfferingHandler* OfferingHandler = this->GetOfferingHandler();
-    UOfferingHandler::ProcessOfferings(OfferingHandler, &this->_resultEffects01);
+    this->GetOfferingHandler()->ProcessOfferings(&this->_resultEffects01);
 
-    // 0x14026848e: Retrieve the value for the 'KillerSelectionModifier' offering type (0x1F).
-    FName KillerName = NAME_None;
-    // 0x1F likely corresponds to EOfferingEffectType::KillerSelectionModifier or similar enum.
-    // -1 (0xFFFFFFFF) is passed as the 4th argument (likely an index or flag).
-    this->GetOfferingsValue(KillerName, 0x1F, -1);
-
-    // 0x140268498: Validate the retrieved name.
-    if (KillerName.IsNone())
+    FName characterName = this->GetOfferingsValue(EOfferingEffectType::KillerSelectionModifier, -1);
+    if (characterName.IsNone())
     {
         return;
     }
 
-    // 0x1402684a6: Convert the Killer Name to an Index using DesignTunables.
-    const int32 SlasherIndex = UDBDDesignTunables::GetCharacterIndexFromName(this->DesignTunables, KillerName);
-
-    // 0x1402684bb: Validate the Slasher Index.
+    const int32 SlasherIndex = UDBDDesignTunables::GetCharacterIndexFromName(this->DesignTunables, characterName);
     if (SlasherIndex <= 0)
     {
         return;
     }
 
-    // 0x1402684c6: Get the Local Player (Index 0).
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-
-    // 0x1402684d1: Validate the Local Player.
-    if (IsValid(LocalPlayer))
+    if (IsValid(LocalPlayer) == false)
     {
-        // 0x140268508: Access the PlayerState via the Controller.
-        APlayerController* PlayerController = LocalPlayer->PlayerController;
-
-        if (PlayerController)
-        {
-            // 0x14026851f - 0x14026853a: Cast to ADBDPlayerState.
-            // The disassembly performs manual class hierarchy checks (GetPrivateStaticClass).
-            ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(PlayerController->PlayerState);
-
-            // 0x140268512: Check validity and Pending Kill flags.
-            if (IsValid(DBDPlayerState))
-            {
-                // 0x140268599: Create a copy of the UniqueNetId for the persistent data lookup.
-                FUniqueNetIdRepl PlayerId = DBDPlayerState->UniqueId;
-
-                // 0x1402685c5: Retrieve the Persistent Data for this player.
-                // The return type is inferred to be FPlayerPersistentData* or similar structure.
-                auto* PlayerData = UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, PlayerId);
-
-                // 0x1402685d6: Validate the returned data.
-                if (PlayerData)
-                {
-                    // 0x1402685db: Update the Selected Slasher Index in persistent data.
-                    PlayerData->SavedData.SharedData.SelectedSlasherIndex = SlasherIndex;
-
-                    // 0x1402685e8: Clear the SelectedCharacterCustomization array.
-                    // The disassembly explicitly checks ArrayMax and calls ResizeTo(0).
-                    PlayerData->SavedData.SharedData.SelectedCharacterCustomization.Empty();
-
-                    // 0x1402685ff: Update the PlayerState's Slasher Index.
-                    DBDPlayerState->SelectedSlasherIndex = SlasherIndex;
-
-                    // 0x140268605: Clean the loadout on the PlayerState.
-                    DBDPlayerState->CleanLoadout();
-                }
-            }
-        }
+        return;
     }
+
+    ADBDPlayerState* PlayerState = Cast<ADBDPlayerState>(LocalPlayer->PlayerController->PlayerState);
+    if (IsValid(PlayerState) == false || PlayerState->IsActorBeingDestroyed() == true || IsValid(PlayerState) == false)
+    {
+        return;
+    }
+
+    FPlayerPersistentData* PlayerData = UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, PlayerState->UniqueId);
+    if (PlayerData == nullptr)
+    {
+        return;
+    }
+
+    PlayerData->SavedData.SharedData.SelectedSlasherIndex = SlasherIndex;
+    PlayerData->SavedData.SharedData.SelectedCharacterCustomization.Empty();
+    PlayerState->SelectedSlasherIndex = SlasherIndex;
+    PlayerState->CleanLoadout();
 }
 
 
@@ -5880,54 +3338,32 @@ void UDBDGameInstance::OfferingSequenceDone()
 
 void UDBDGameInstance::OnAdditionalContentInstalled()
 {
-    // Logic extracted from 0x140268620
-    // Sets a boolean flag indicating that additional content has been installed.
-    // This is likely used to trigger UI updates or content refreshes elsewhere in the game loop.
-
     this->_isAdditionalContentInstalled = true;
 }
 
 
 
 
-void UDBDGameInstance::OnCloudInventoryUpdated(TSharedRef<TArray<FPresenceItemDetails>> newInventory, IOnlinePresencePlugin::EDataStore dataStore, uint8 isMain)
+void UDBDGameInstance::OnCloudInventoryUpdated(TSharedRef<TArray<FPresenceItemDetails>> newInventory, IOnlinePresencePlugin::EDataStore dataStore, bool isMain)
 {
-    // Logic extracted from 0x140268cd0
-    // Retrieve the persistent data object.
     UDBDPersistentData* PersistentData = this->_persistentData;
-
-    // 0x140268cf3: Validate PersistentData.
-    // The disassembly explicitly checks the GUObjectArray flags (specifically against PendingKill).
-    if (IsValid(PersistentData))
+    if (IsValid(PersistentData) == false)
     {
-        // 0x140268d26: Access the raw array from the SharedRef.
-        const TArray<FPresenceItemDetails>& SourceItems = newInventory.Get();
-
-        // 0x140268e1c: Clear the existing cloud inventory in Persistent Data.
-        // The disassembly sets ArrayNum to 0 before resizing, effectively emptying it.
-        PersistentData->_cloudInventory.Empty(SourceItems.Num());
-
-        // 0x140268d7c: Iterate through the source inventory.
-        // The disassembly constructs a temporary array first, then copies it to the persistent data, 
-        // but functionally it populates _cloudInventory with the new data.
-        for (const FPresenceItemDetails& SourceItem : SourceItems)
-        {
-            FCloudInventoryItem NewItem;
-
-            // 0x140268dbf: Memory copy of 16 bytes (xmmword).
-            // The code performs a raw copy from the source item (FPresenceItemDetails) to the destination (FCloudInventoryItem).
-            // This implies that both structures share a compatible memory layout (likely just an ID and a Quantity/Timestamp).
-            /* UNDEFINED ELEMENT - Raw Struct Copy */
-            FMemory::Memcpy(&NewItem, &SourceItem, sizeof(FCloudInventoryItem));
-
-            // Add the constructed item to the persistent storage.
-            PersistentData->_cloudInventory.Add(NewItem);
-        }
+        return;
     }
 
-    // 0x140268ea5: TSharedRef destructor logic.
-    // The disassembly at the end handles the decrement of the SharedReferenceCount for 'newInventory'.
-    // In C++, this is handled automatically when the TSharedRef goes out of scope.
+    const TArray<FPresenceItemDetails>& SourceItems = newInventory.Get();
+    TArray<FCloudInventoryItem> NewInventory;
+    NewInventory.Reserve(SourceItems.Num());
+    for (const FPresenceItemDetails& SourceItem : SourceItems)
+    {
+        FCloudInventoryItem NewItem;
+        NewItem.DefinitionId = SourceItem.ItemDefinition;
+        NewItem.InstanceId = SourceItem.ItemId;
+        NewInventory.Add(NewItem);
+    }
+
+    PersistentData->_cloudInventory = NewInventory;
 }
 
 
@@ -5935,37 +3371,19 @@ void UDBDGameInstance::OnCloudInventoryUpdated(TSharedRef<TArray<FPresenceItemDe
 
 void UDBDGameInstance::OnEnteringOnlineMultiplayer()
 {
-    // Logic extracted from 0x1402690e0
-    // 0x1402690e6: Check logging verbosity (GameFlow >= 6).
-    // Corresponds to VeryVerbose or similar custom log level.
     if (GameFlow.Verbosity >= 6)
     {
-        UE_LOG(LogDBD, Verbose, TEXT("^^^ OnEnteringOnlineMultiplayer ^^^"));
+        UE_LOG(GameFlow, Verbose, TEXT("^^^ OnEnteringOnlineMultiplayer ^^^"));
     }
 
-    // 0x140269126: Check the internal ConnectionStatus.
-    // Comparing against 0x4. Based on context/pseudo-code, this likely represents 'NoNetworkConnection' or a Disconnected state.
-    // If we are in this state, we abort the operation.
     if (this->_ConnectionStatus == EOnlineServerConnectionStatus::Type::NoNetworkConnection)
     {
         return;
     }
 
-    // 0x140269135: Load the "OnlinePresence" module.
-    // The code manually loads the module checked.
-    const FName PresenceModuleName = FName("OnlinePresence");
-    class IModuleInterface& PresenceModule = FModuleManager::LoadModuleChecked<class IModuleInterface>(PresenceModuleName);
-
-    // 0x140269154: Call a specific validation function on the module interface.
-    // This calls the function at VTable offset 0xA0 (index 20 for 64-bit pointers).
-    /* UNDEFINED VTABLE */
-    /* UNDEFINED ELEMENT */
-    bool bIsPresenceValid = ((bool(*)(class IModuleInterface*))(*(void***)&PresenceModule)[20])(&PresenceModule);
-
-    // 0x14026915c: If the presence module validation passes, check if the main profile is signed in.
-    if (bIsPresenceValid)
+    IOnlinePresencePlugin& PresenceModule = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
+    if (PresenceModule.IsConnected())
     {
-        // 0x140269163: Call IsMainProfileSignedIn with 'true' (validating presence plugin inside as well, seemingly redundant but present in assembly).
         this->IsMainProfileSignedIn(true);
     }
 }
@@ -5975,123 +3393,77 @@ void UDBDGameInstance::OnEnteringOnlineMultiplayer()
 
 void UDBDGameInstance::OnGameRoundOver()
 {
-    // Logic extracted from 0x140269d00
-    UWorld* World = this->GetWorld();
-    if (World == nullptr)
+    AGameState* GameState = this->GetWorld()->GetGameState();
+    for (APlayerState* PlayerState : GameState->PlayerArray)
     {
-        return;
+        if (IsValid(PlayerState) == true && PlayerState->IsActorBeingDestroyed() == false && IsValid(PlayerState) == true)
+        {
+            PlayerState->ForceNetUpdate();
+        }
     }
 
-    AGameState* GameState = World->GetGameState();
-
-    // 0x140269d00 - 0x140269de1: First pass over PlayerArray.
-    // Iterates through all PlayerStates and forces a network update (call to [VTable + 0x550]).
-    if (GameState)
+    for (FConstPlayerControllerIterator Iterator = this->GetWorld()->GetPlayerControllerIterator(); Iterator; ++Iterator)
     {
-        for (APlayerState* PlayerState : GameState->PlayerArray)
+        APlayerController* PlayerController = Iterator->Get();
+        ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(PlayerController);
+        if (IsValid(DBDController) == true && DBDController->IsActorBeingDestroyed() == false && IsValid(DBDController) == true)
         {
-            if (IsValid(PlayerState))
+            DBDController->Client_GameEnded();
+        }
+        PlayerController->ForceNetUpdate();
+    }
+
+    GameState = this->GetWorld()->GetGameState();
+    for (APlayerState* PlayerState : GameState->PlayerArray)
+    {
+        if (IsValid(PlayerState) == true && PlayerState->IsActorBeingDestroyed() == false && IsValid(PlayerState) == true)
+        {
+            if (PlayerState->bIsInactive)
             {
-                /* UNDEFINED VTABLE: 0x550 */
-                // Based on context (GameRoundOver), this is likely ForceNetUpdate() 
-                // to ensure the final state is replicated to clients immediately.
                 PlayerState->ForceNetUpdate();
             }
         }
     }
 
-    // 0x140269df6: Iterate over all PlayerControllers.
-    for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
+    if (this->_persistentData->_gamePersistentData.SessionInfos.GameType == EGameType::Online)
     {
-        APlayerController* PlayerController = Iterator->Get();
-
-        // 0x140269e26: Validate Controller.
-        if (IsValid(PlayerController))
+        UOnlineSystemHandler* OnlineSystemHandler = nullptr;
+        if (IsValid(this->_contextSystem))
         {
-            // 0x140269e32: Cast to ADBDPlayerControllerBase.
-            ADBDPlayerControllerBase* DBDController = Cast<ADBDPlayerControllerBase>(PlayerController);
-
-            if (DBDController)
-            {
-                // 0x140269ea5: Notify client that the game has ended.
-                DBDController->Client_GameEnded();
-            }
-
-            // 0x140269eb0: Call [VTable + 0x550] (ForceNetUpdate) on the controller.
-            PlayerController->ForceNetUpdate();
+            OnlineSystemHandler = this->_contextSystem->m_OnlineSystemHandler;
         }
-    }
-
-    // 0x140269ecf - 0x140269f8a: Second pass over PlayerArray.
-    // Iterates again, but checks a specific flag at offset 0x3AC bit 0x10.
-    if (GameState)
-    {
-        for (APlayerState* PlayerState : GameState->PlayerArray)
-        {
-            if (IsValid(PlayerState))
-            {
-                // 0x140269f5d: Check specific byte property at 0x3AC (likely internal flags).
-                /* UNDEFINED ELEMENT */
-                // Logic: if ((PlayerState->InternalFlags & 0x10) != 0)
-                if (PlayerState->bIsInactive == false)
-                {
-                    // Call [VTable + 0x550] again.
-                    PlayerState->ForceNetUpdate();
-                }
-            }
-        }
-    }
-
-    // 0x140269f96: Check GameType.
-    // 0 likely corresponds to EGameType::None or Menu.
-    if (this->_persistentData->_gamePersistentData.SessionInfos.GameType == 0)
-    {
-        // 0x140269fa2: Handle return to menu via OnlineSystemHandler.
-        if (this->_contextSystem)
-        {
-            UOnlineSystemHandler* OnlineSystemHandler = this->_contextSystem->m_OnlineSystemHandler;
-            if (OnlineSystemHandler)
-            {
-                UOnlineSystemHandler::EndSessionOnReturnToMenu(OnlineSystemHandler);
-            }
-        }
+        UOnlineSystemHandler::EndSessionOnReturnToMenu(OnlineSystemHandler);
         return;
     }
 
-    // 0x140269fe7: Server-side cleanup logic.
-    if (World->IsServer())
+    if (this->GetWorld()->IsServer())
     {
-        // 0x14026a000: Get the NetDriver.
-        UNetDriver* NetDriver = World->GetNetDriver();
-
-        if (NetDriver)
+        if (IsValid(this->GetWorld()->GetNetDriver()) == false)
         {
-            // 0x14026a04a: Iterate over the NetworkObjectList.
-            // This loop iterates through all objects currently being replicated by the NetDriver.
-            // Using a standard range-based for loop as an abstraction for the raw TSet iteration in assembly.
-            for (const auto& NetworkObjectInfo : NetDriver->GetNetworkObjectList())
-            {
-                AActor* ReplicatedActor = NetworkObjectInfo->GetActor();
+            return;
+        }
 
-                if (IsValid(ReplicatedActor))
+        for (const auto& NetworkObjectInfo : this->GetWorld()->GetNetDriver()->GetNetworkObjectList().GetObjects())
+        {
+            AActor* ReplicatedActor = NetworkObjectInfo->Actor;
+            if (ReplicatedActor != nullptr)
+            {
+                if (ReplicatedActor->IsA(AController::StaticClass()) && IsValid(ReplicatedActor) == true && ReplicatedActor->IsActorBeingDestroyed() == false && IsValid(ReplicatedActor) == true)
                 {
-                    // 0x14026a179 - 0x14026a27e: Filter out core framework classes.
-                    // The assembly explicitly checks IsA(AController), IsA(APlayerState), IsA(AGameState).
-                    if (!ReplicatedActor->IsA(AController::StaticClass()) == false
-                     && !ReplicatedActor->IsA(APlayerState::StaticClass()) == false 
-                     && !ReplicatedActor->IsA(AGameState::StaticClass())) == false
-                    {
-                        // 0x14026a30d: Check RemoteRole.
-                        // Logic: if (RemoteRole == ROLE_SimulatedProxy || RemoteRole == ROLE_AutonomousProxy)
-                        if (ReplicatedActor->RemoteRole == ROLE_SimulatedProxy 
-                         || ReplicatedActor->RemoteRole == ROLE_AutonomousProxy)
-                        {
-                            // 0x14026a32a: Destroy the actor.
-                            // Arguments 1, 1 likely correspond to bNetForce=true, bShouldModifyLevel=true.
-                            ReplicatedActor->Destroy(true, true);
-                        }
-                    }
+                    continue;
                 }
+                if (ReplicatedActor->IsA(APlayerState::StaticClass()) && IsValid(ReplicatedActor) == true && ReplicatedActor->IsActorBeingDestroyed() == false && IsValid(ReplicatedActor) == true)
+                {
+                    continue;
+                }
+                if (ReplicatedActor->IsA(AGameState::StaticClass()) && IsValid(ReplicatedActor) == true && ReplicatedActor->IsActorBeingDestroyed() == false && IsValid(ReplicatedActor) == true)
+                {
+                    continue;
+                }
+            }
+            if (ReplicatedActor->RemoteRole == ROLE_SimulatedProxy || ReplicatedActor->RemoteRole == ROLE_AutonomousProxy)
+            {
+                ReplicatedActor->Destroy(true, true);
             }
         }
     }
@@ -6102,136 +3474,94 @@ void UDBDGameInstance::OnGameRoundOver()
 
 void UDBDGameInstance::OnGameRoundStarted()
 {
-    // Logic extracted from 0x14026a370
-    // Reset flags indicating the state of the match termination.
+    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
     this->HasServerLeftMatch = false;
     this->HasWrittenGameEndStats = false;
 
-    // 0x14026a380: Access the Context System.
-    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
-
-    // Validate Context System and Online System Handler to reset connection status.
     if (IsValid(ContextSystem))
     {
         UOnlineSystemHandler* OnlineSystemHandler = ContextSystem->m_OnlineSystemHandler;
-
         if (IsValid(OnlineSystemHandler))
         {
-            // 0x14026a401: Reset the 'bHasLostServerConnection' flag.
-            // Based on offset 0x600 in the disassembly.
-            /* UNDEFINED ELEMENT */
             OnlineSystemHandler->_connectionStatus.bHasLostServerConnection = false;
         }
     }
 
-    // 0x14026a40d: Get the local player (index 0).
     ULocalPlayer* LocalPlayer = this->GetLocalPlayerByIndex(0);
-
     if (IsValid(LocalPlayer))
     {
-        // 0x14026a44c: Access PlayerController and cast to ADBDPlayerController.
-        APlayerController* PlayerController = LocalPlayer->PlayerController;
-        ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(PlayerController);
-
-        if (IsValid(DBDController))
+        ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(LocalPlayer->PlayerController);
+        if (IsValid(DBDController) == true && DBDController->IsActorBeingDestroyed() == false && IsValid(DBDController) == true)
         {
-            // 0x14026a4e3: Notify the controller that the round has started.
             DBDController->OnGameRoundStarted();
-
-            // 0x14026a552: Retrieve the specialized PlayerState.
-            ADBDPlayerState* DBDPlayerState = ADBDPlayerControllerBase::GetDBDPlayerState(DBDController);
-
-            if (IsValid(DBDPlayerState))
+            if (IsValid(DBDController) == true && DBDController->IsActorBeingDestroyed() == false && IsValid(DBDController) == true)
             {
-                // Prepare an array to hold analytics attributes.
-                TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
-
-                // 0x14026a55f: Populate initial analytics data from PlayerState.
-                ADBDPlayerState::AddDataForAnalytics(DBDPlayerState, &AnalyticsAttributes);
-
-                // 0x14026a612: Retrieve Persistent Data for this player.
-                // Disassembly creates a temporary copy of the UniqueId struct to pass to the function.
-                FUniqueNetIdRepl PlayerId = DBDPlayerState->UniqueId;
-                FPlayerPersistentData* PlayerData = UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, PlayerId);
-
-                if (PlayerData)
+                ADBDPlayerState* DBDPlayerState = ADBDPlayerControllerBase::GetDBDPlayerState(DBDController);
+                if (IsValid(DBDPlayerState) == true && DBDPlayerState->IsActorBeingDestroyed() == false && IsValid(DBDPlayerState) == true)
                 {
-                    // 0x14026a971: Serialize persistent data into the attributes array.
-                    FPlayerPersistentData::SerializeDataForAnalytics(PlayerData, &AnalyticsAttributes);
+                    FUniqueNetIdRepl PlayerId = DBDPlayerState->UniqueId;
+                    FPlayerPersistentData* PlayerData = UDBDPersistentData::GetPlayerPersistentData(this->_persistentData, PlayerId);
 
-                    // 0x14026a753: Check GameRole (Offset 0x750).
-                    // VE_Slasher (1) logic.
-                    if (DBDPlayerState->GameRole == VE_Slasher)
+                    ADBDGameState* GameState = this->GetGameState();
+                    if (IsValid(GameState) == true && GameState->IsActorBeingDestroyed() == false && IsValid(GameState) == true)
                     {
-                        // 0x14026a7c0: Record "KillerInfo" as Client Progress.
-                        UDBDAnalytics::RecordClientProgress(TEXT("KillerInfo"), AnalyticsAttributes);
-                        // 0x14026a813: Record "KillerInfo" as Game Progress.
-                        UDBDAnalytics::RecordGameProgress(TEXT("KillerInfo"), AnalyticsAttributes);
-                    }
-                    // VE_Camper (2) logic.
-                    else if (DBDPlayerState->GameRole == VE_Camper)
-                    {
-                        // 0x14026a8cc: Record "SurvivorInfo" as Game Progress.
-                        UDBDAnalytics::RecordGameProgress(TEXT("SurvivorInfo"), AnalyticsAttributes);
-                    }
-
-                    // 0x14026a976: Loadout Analytics Logic.
-                    // The check 'dec al; cmp al, 1; ja' effectively checks if Role is 1 (Slasher) or 2 (Camper).
-                    if (DBDPlayerState->GameRole == VE_Slasher || DBDPlayerState->GameRole == VE_Camper)
-                    {
-                        ADBDGameState* GameState = this->GetGameState();
-                        if (GameState)
+                        for (APlayerState* ArrayPlayerState : GameState->PlayerArray)
                         {
-                            FString SessionId = GameState->_sessionId.ToString();
-
-                            // 0x14026a9ac: Construct and send LoadOut analytics.
-                            /* UNDEFINED ELEMENT: Custom Analytics Struct */
-                            FLoadOutAnalytics LoadoutAnalytics(PlayerData, SessionId);
-                            UBHVRAnalytics::AddTableRow(LoadoutAnalytics);
+                            ADBDPlayerState* ArrayDBDPlayerState = Cast<ADBDPlayerState>(ArrayPlayerState);
+                            if (IsValid(ArrayDBDPlayerState) == true && ArrayDBDPlayerState->IsActorBeingDestroyed() == false && IsValid(ArrayDBDPlayerState) == true)
+                            {
+                                if (ArrayDBDPlayerState->GameRole == EPlayerRole::VE_Slasher)
+                                {
+                                    TArray<FAnalyticsEventAttribute> KillerAttributes;
+                                    ADBDPlayerState::AddDataForAnalytics(ArrayDBDPlayerState, KillerAttributes);
+                                    UDBDAnalytics::RecordClientProgress(TEXT("KillerInfo"), KillerAttributes);
+                                    UDBDAnalytics::RecordGameProgress(TEXT("KillerInfo"), KillerAttributes);
+                                }
+                                else if (ArrayDBDPlayerState->GameRole == EPlayerRole::VE_Camper)
+                                {
+                                    TArray<FAnalyticsEventAttribute> SurvivorAttributes;
+                                    ADBDPlayerState::AddDataForAnalytics(ArrayDBDPlayerState, SurvivorAttributes);
+                                    UDBDAnalytics::RecordGameProgress(TEXT("SurvivorInfo"), SurvivorAttributes);
+                                }
+                            }
                         }
                     }
-                }
 
-                // 0x14026a9d2: Procedural Level Generation Telemetry.
-                if (this->Builder.IsValid())
-                {
-                    AProceduralLevelBuilder::AddGenerationDataToTelemetry(this->Builder.Get(), AnalyticsAttributes);
-                }
+                    TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
+                    ADBDPlayerState::AddDataForAnalytics(DBDPlayerState, AnalyticsAttributes);
 
-                // 0x14026aa46: Record "StartGame" event.
-                UDBDAnalytics::RecordClientProgress(TEXT("StartGame"), AnalyticsAttributes);
-
-                // 0x14026aa69: Additional Analytics based on GameType.
-                // 0x1 usually corresponds to EGameType::KillYourFriends or PartyMode.
-                // If NOT PartyMode/KYF, send wait time and match info.
-                if (this->_persistentData->_gamePersistentData.SessionInfos.GameType != 1)
-                {
-                    ADBDGameState* GameState = this->GetGameState();
-                    if (GameState)
+                    if (PlayerData != nullptr)
                     {
-                        FString SessionId = GameState->_sessionId.ToString();
+                        FPlayerPersistentData::SerializeDataForAnalytics(PlayerData, AnalyticsAttributes);
 
-                        // 0x14026aa97: Send Wait Time Analytics.
-                        FWaitTimeAnalyticsController::SendWaitTimeAnalytics(
-                            &this->_analyticsManager.WaitTimeAnalytics,
-                            SessionId
-                        );
+                        if (DBDPlayerState->GameRole == EPlayerRole::VE_Slasher || DBDPlayerState->GameRole == EPlayerRole::VE_Camper)
+                        {
+                            FString SessionId = this->GetGameState()->_sessionId.ToString();
+                            FLoadOutAnalytics LoadoutAnalytics(*PlayerData, SessionId);
+                            UBHVRAnalytics::AddTableRow<FLoadOutAnalytics>(&LoadoutAnalytics);
+                        }
+                    }
 
-                        // 0x14026aadd: Send Match Info Analytics.
-                        FMatchInfoAnalyticsController::SendAnalytics(
-                            &this->_analyticsManager.MatchInfoAnalytics,
-                            DBDPlayerState,
-                            this->DesignTunables,
-                            SessionId
-                        );
+                    if (this->Builder.IsValid())
+                    {
+                        AProceduralLevelBuilder::AddGenerationDataToTelemetry(this->Builder.Get(), AnalyticsAttributes);
+                    }
+
+                    UDBDAnalytics::RecordClientProgress(TEXT("StartGame"), AnalyticsAttributes);
+
+                    if (this->_persistentData->_gamePersistentData.SessionInfos.GameType != EGameType::PartyMode)
+                    {
+                        FString SessionId = this->GetGameState()->_sessionId.ToString();
+                        FWaitTimeAnalyticsController::SendWaitTimeAnalytics(&this->_analyticsManager.WaitTimeAnalytics, SessionId);
+
+                        FString MatchId = this->GetGameState()->_sessionId.ToString();
+                        FMatchInfoAnalyticsController::SendAnalytics(&this->_analyticsManager.MatchInfoAnalytics, *DBDPlayerState, *this->DesignTunables, MatchId);
                     }
                 }
             }
         }
     }
 
-    // 0x14026ab4c: Clear the player status cache.
-    // Clears the sparse array/map used for caching player status.
     this->_cachePlayerStatus.Empty();
 }
 
@@ -6253,101 +3583,34 @@ void UDBDGameInstance::OnLeavingOnlineMultiplayer()
 
 void UDBDGameInstance::OnNetworkConnectionLossDetected()
 {
-    // Initialize the comparison flag.
     bool bSessionIdsMatch = false;
-
-    // Determine the Session Name based on the GameType in persistent data.
-    // 0x2 corresponds to a specific game type (likely SurvivorGroup/Party).
-    FName SessionName = NAME_GameSession;
-    if (this->_persistentData
-     && this->_persistentData->_gamePersistentData.SessionInfos.GameType == 0x2)
+    FName SessionName = GameSessionName;
+    if (this->_persistentData->_gamePersistentData.SessionInfos.GameType == EGameType::SurvivorGroup)
     {
-        SessionName = NAME_PartySession;
+        SessionName = PartySessionName;
     }
 
-    // Retrieve the Matchmaking Subsystem via the OnlinePresencePlugin.
-    // The disassembly shows a call that returns a TSharedRef/Ptr to the subsystem.
-    TSharedPtr<IMatchmakingPresenceSubsystem> MatchmakingSubsystem = IOnlinePresencePlugin::Matchmaking();
-
-    if (MatchmakingSubsystem.IsValid())
+    TSharedRef<IMatchmakingPresenceSubsystem> MatchmakingSubsystem = IOnlinePresencePlugin::Matchmaking();
+    FNamedOnlineSession* NamedSession = MatchmakingSubsystem->GetNamedSession(SessionName);
+    if (NamedSession != nullptr)
     {
-        // Access the specific session by name.
-        // The VTable offset 0x168 in the disassembly corresponds to GetNamedSession in this context.
-        /* UNDEFINED VTABLE: calling GetNamedSession via virtual offset 0x168 */
-        FNamedOnlineSession* NamedSession = MatchmakingSubsystem->GetNamedSession(SessionName);
-
-        if (NamedSession)
+        FString LocalIdString = this->GetLocalPlayer()->GetPreferredUniqueNetId()->GetHexEncodedString();
+        FString SessionIdString = NamedSession->OwningUserId->GetHexEncodedString();
+        if (LocalIdString.Equals(SessionIdString, ESearchCase::IgnoreCase))
         {
-            // Prepare strings for comparison.
-            FString LocalIdString;
-            FString SessionIdString;
-
-            // 1. Convert Local Player's UniqueNetId to Hex String.
-            ULocalPlayer* LocalPlayer = this->GetLocalPlayer();
-            if (LocalPlayer)
-            {
-                TSharedPtr<const FUniqueNetId> LocalNetId = ULocalPlayer::GetPreferredUniqueNetId(LocalPlayer);
-                if (LocalNetId.IsValid())
-                {
-                    // The disassembly explicitly loops through bytes and calls ByteToHex.
-                    // This creates a hex string representation of the NetID.
-                    const uint8* NetIdBytes = LocalNetId->GetBytes();
-                    int32 NetIdSize = LocalNetId->GetSize();
-                    for (int32 i = 0; i < NetIdSize; i++)
-                    {
-                        ByteToHex(NetIdBytes[i], LocalIdString);
-                    }
-                }
-            }
-
-            // 2. Convert Named Session's ID to Hex String.
-            // We retrieve the SessionInfo and its ID bytes.
-            if (NamedSession->SessionInfo.IsValid() && NamedSession->SessionInfo->GetSessionId().IsValid())
-            {
-                const uint8* SessionIdBytes = NamedSession->SessionInfo->GetSessionId()->GetBytes();
-                int32 SessionIdSize = NamedSession->SessionInfo->GetSessionId()->GetSize();
-                for (int32 i = 0; i < SessionIdSize; i++)
-                {
-                    ByteToHex(SessionIdBytes[i], SessionIdString);
-                }
-            }
-
-            // 3. Compare the two Hex Strings.
-            // If the strings are not empty and are identical (Case Insensitive), we flag a match.
-            // This usually implies the local player is the owner/host of the session.
-            if (LocalIdString.Len() > 0 && SessionIdString.Len() > 0)
-            {
-                // FGenericPlatformStricmp logic from disassembly
-                if (LocalIdString.Equals(SessionIdString, ESearchCase::IgnoreCase))
-                {
-                    bSessionIdsMatch = true;
-                }
-            }
+            bSessionIdsMatch = true;
         }
     }
 
-    // Branching logic based on comparison result.
     if (bSessionIdsMatch)
     {
-        // If the session ID matches the local player ID, perform immediate final check.
         this->FinalNetworkConnectionCheck();
     }
     else
     {
-        // If IDs do not match (or session/player data was missing), start a timeout timer.
-        // This gives the client 15 seconds to recover connection before fully timing out.
-
-        // Define the delegate to bind to OnNetworkConnectionTimedOut.
         FTimerDelegate TimerDelegate;
         TimerDelegate.BindUObject(this, &UDBDGameInstance::OnNetworkConnectionTimedOut);
-
-        // Set the timer using the TimerManager.
-        // Duration: 15.0f seconds.
-        // Loop: false.
-        if (this->TimerManager)
-        {
-            this->TimerManager->SetTimer(this->_onNetworkConnectionTimedOut, TimerDelegate, 15.0f, false);
-        }
+        this->TimerManager->SetTimer(this->_onNetworkConnectionTimedOut, TimerDelegate, 15.0f, false);
     }
 }
 
@@ -6356,17 +3619,8 @@ void UDBDGameInstance::OnNetworkConnectionLossDetected()
 
 void UDBDGameInstance::OnNetworkConnectionTimedOut()
 {
-    // Access the TimerManager (offset 0xd8) and call InternalClearTimer.
-    // The disassembly explicitly loads the address of the timer handle (lea rdx, [rcx+0x398]).
-    // We assume TimerManager is a pointer to FTimerManager stored in this class.
-    this->TimerManager->InternalClearTimer(&this->_onNetworkConnectionTimedOut);
-
-    // Explicitly invalidate the timer handle by setting its internal 64-bit value to 0.
-    // Disassembly: mov qword [rdi+0x398], 0x0
-    this->_onNetworkConnectionTimedOut.Handle = 0;
-
-    // Perform the final check for the network connection.
-    // In disassembly, this is a tail call (JMP), which in C++ is a function call at the end of the method.
+    this->TimerManager->ClearTimer(this->_onNetworkConnectionTimedOut);
+    this->_onNetworkConnectionTimedOut.Invalidate();
     this->FinalNetworkConnectionCheck();
 }
 
@@ -6423,7 +3677,7 @@ void UDBDGameInstance::OnUpdatePluginStateEvent(IOnlinePresencePlugin::EPluginSt
     // Check the incoming State. 0x4 typically represents a stable "Connected" state.
     // If the state is 0x4, we do nothing and return.
     // Disassembly: cmp dl, 0x4 -> je 0x14026ce9e
-    if (State == (IOnlinePresencePlugin::EPluginState)0x4)
+    if (State == IOnlinePresencePlugin::EPluginState::Connected)
     {
         return;
     }
@@ -6434,7 +3688,7 @@ void UDBDGameInstance::OnUpdatePluginStateEvent(IOnlinePresencePlugin::EPluginSt
 
     // Check if the main profile (controller index 0) is signed in.
     // Disassembly: call UDBDGameInstance::IsMainProfileSignedIn
-    if (this->IsMainProfileSignedIn(0) != false)
+    if (this->IsMainProfileSignedIn(false) != false)
     {
         // Log the disconnection event if verbosity allows.
         if (GameFlow.Verbosity >= 5)
@@ -6505,39 +3759,21 @@ void UDBDGameInstance::ProcessSystemPromptCallbackForId(uint32_t transitionId)
 
 
 
-void UDBDGameInstance::RegisterDisconnectError(EDisconnectErrors aCheatDisconnectError, uint32_t errorCode, const FString* additionalInfo, uint8_t forceDisconnect)
+void UDBDGameInstance::RegisterDisconnectError(EDisconnectErrors aCheatDisconnectError, uint32_t errorCode, const FString& additionalInfo, bool forceDisconnect)
 {
-    // Check if the verbosity level allows logging (Log level >= 5).
-    // Disassembly: cmp byte [rel GameFlow], 0x5 -> jb ...
     if (GameFlow.Verbosity >= 5)
     {
-        // Log the registration of the error.
-        // Disassembly: call FMsg::Logf_Internal__VA
         UE_LOG(GameFlow, Log, TEXT("Registering Steam Auth or EAC Error (Error Type: %i; Error Code: %i)"), (int32)aCheatDisconnectError, errorCode);
     }
 
-    // Check if the forceDisconnect flag is set.
-    // Disassembly: cmp byte [rsp+0x70], 0x0 -> je ...
-    if (forceDisconnect != 0)
+    if (forceDisconnect)
     {
-        // Mark the game instance as disconnected.
-        // Disassembly: mov dl, 0x1 -> call UDBDGameInstance::SetIsDisconnected
         this->SetIsDisconnected(true);
     }
 
-    // Store the specific error enum.
-    // Disassembly: mov byte [rbx+0x229], sil
     this->DisconnectError = aCheatDisconnectError;
-
-    // Store the numeric error code.
-    // Disassembly: mov dword [rbx+0x22c], edi
     this->LastAuthOrEACErrorCode = errorCode;
-
-    // Copy the additional info string.
-    // The disassembly performs a tail call (JMP) to TArray<uint16>::operator=.
-    // Since FString wraps TArray<TCHAR> (and TCHAR is uint16 on Windows), this copies the string content.
-    // Disassembly: jmp TArray<uint16_t, class FDefaultAllocator>::operator=
-    this->AuthOrEACErrorAdditionalInfo = *additionalInfo;
+    this->AuthOrEACErrorAdditionalInfo = additionalInfo;
 }
 
 
@@ -6582,11 +3818,8 @@ void UDBDGameInstance::RemoveActorKnowledgeCollection(UActorKnowledgeCollection*
     // The disassembly performs a lookup in GUObjectArray and checks bit 29 (0x20000000), 
     // which corresponds to the internal 'Pending Kill' or 'Unreachable' flag.
     // If the object is pending kill, the function skips the removal logic.
-    if (IsValid(collection))
+    if (collection->IsPendingKill() == false)
     {
-        // Remove the collection from the local array.
-        // The disassembly shows a call to TArray::RemoveAll (or similar with a predicate), 
-        // which removes the specific instance from the array.
         this->_actorKnowledgeCollections.Remove(collection);
     }
 }
@@ -6596,10 +3829,6 @@ void UDBDGameInstance::RemoveActorKnowledgeCollection(UActorKnowledgeCollection*
 
 void UDBDGameInstance::RemovePlayer(ADBDPlayer* player)
 {
-    // Remove the specified player from the internal players array (offset 0x5e8).
-    // The disassembly constructs a lambda predicate to match the pointer, 
-    // which corresponds to the standard TArray::Remove method.
-    // Disassembly: add rcx, 0x5e8 -> call TArray::RemoveAll
     this->_players.Remove(player);
 }
 
@@ -6608,30 +3837,14 @@ void UDBDGameInstance::RemovePlayer(ADBDPlayer* player)
 
 AActor* UDBDGameInstance::ResetLighting(FName mapTheme)
 {
-    // Retrieve the LightingHelper and destory the current lighting setup.
-    // Disassembly: call UDBDGameInstance::GetLightingHelper -> call ULightingHelper::DestroyLighting
     this->GetLightingHelper()->DestroyLighting();
-
-    // Retrieve the LightingHelper again and reset the camera exposure settings.
-    // Disassembly: call UDBDGameInstance::GetLightingHelper -> call ULightingHelper::ResetExposure
     this->GetLightingHelper()->ResetExposure();
 
-    // Retrieve the World pointer via virtual function call.
-    // Disassembly: call qword [rax+0x108]
-    // Offset 0x108 (264 decimal) corresponds to index 33 in the VTable. 
-    // In UE4's UObject hierarchy, this is the standard virtual slot for GetWorld().
-    UWorld* world = this->GetWorld();
+    UWorld* World = this->GetWorld();
+    ABaseSky* NewLighting = this->GetLightingHelper()->GenerateLighting(World, mapTheme);
 
-    // Generate the new lighting actor based on the provided map theme.
-    // Disassembly: call UDBDGameInstance::GetLightingHelper -> call ULightingHelper::GenerateLighting
-    class AActor* newLighting = (class AActor*)this->GetLightingHelper()->GenerateLighting(world, mapTheme);
-
-    // Apply specific offering modifications (e.g. Darkest Moonlight, Fog offerings).
-    // Disassembly: call UDBDGameInstance::ApplyOfferingModification
     this->ApplyOfferingModification();
-
-    // Return the created lighting actor (likely cast from ABaseSky* to AActor*).
-    return newLighting;
+    return NewLighting;
 }
 
 
@@ -6641,27 +3854,16 @@ void UDBDGameInstance::SetAdditionalContentCheckEnabled(bool enabled)
 {
     if (enabled)
     {
-        // Check if the delegate is not already registered (handle ID is 0).
-        // Disassembly: cmp qword [rcx+0x3a8], 0x0
         if (this->_onAdditionalContentInstalled.IsValid() == false)
         {
-            // Register the member function OnAdditionalContentInstalled to the global FCoreDelegates list.
-            // Disassembly: call AddUObject template
             this->_onAdditionalContentInstalled = FCoreDelegates::OnAdditionalContentInstalled.AddUObject(this, &UDBDGameInstance::OnAdditionalContentInstalled);
         }
     }
     else
     {
-        // Check if the delegate is currently registered (handle ID is not 0).
-        // Disassembly: test rdx, rdx -> je ...
         if (this->_onAdditionalContentInstalled.IsValid())
         {
-            // Remove the delegate from the global list using the stored handle.
-            // Disassembly: call RemoveDelegateInstance
             FCoreDelegates::OnAdditionalContentInstalled.Remove(this->_onAdditionalContentInstalled);
-
-            // Reset the local handle to indicate no subscription.
-            // Disassembly: mov qword [rbx+0x3a8], 0x0
             this->_onAdditionalContentInstalled.Reset();
         }
     }
@@ -6672,24 +3874,14 @@ void UDBDGameInstance::SetAdditionalContentCheckEnabled(bool enabled)
 
 void UDBDGameInstance::SetCorruptedSaveMessageEnabled(bool enabled)
 {
-    // Update the flag that controls whether the corruption popup is shown.
-    // Disassembly: mov byte [rcx+0x559], dl
     this->_saveCorruptionPopupEnabled = enabled;
 
-    // Check if save corruption has already been detected.
-    // Disassembly: cmp byte [rcx+0x55a], 0x0 -> je ...
     if (this->_saveCorruptionDetected != false)
     {
-        // Re-affirm the corruption detected flag (explicitly setting it to true).
-        // Disassembly: mov byte [rcx+0x55a], 0x1
         this->_saveCorruptionDetected = true;
 
-        // If the popup is now enabled, show the system prompt immediately.
-        // Disassembly: test dl, dl -> je ...
         if (enabled != false)
         {
-            // Tail call to ShowSystemPrompt with ID 0x67 (103).
-            // Disassembly: jmp UDBDGameInstance::ShowSystemPrompt
             this->ShowSystemPrompt(0x67);
         }
     }
@@ -6700,8 +3892,6 @@ void UDBDGameInstance::SetCorruptedSaveMessageEnabled(bool enabled)
 
 void UDBDGameInstance::SetIsAppResumed(bool isAppResumed)
 {
-    // Set the internal flag indicating whether the application has been resumed.
-    // Disassembly: mov byte [rcx+0x610], dl
     this->_isAppResumed = isAppResumed;
 }
 
@@ -6710,41 +3900,19 @@ void UDBDGameInstance::SetIsAppResumed(bool isAppResumed)
 
 void UDBDGameInstance::SetIsDisconnected(bool isDisconnected)
 {
-    // Check if Verbosity level allows logging (Log level >= 5).
-    // Disassembly: cmp byte [rel GameFlow], 0x5 -> jb ...
     if (GameFlow.Verbosity >= 5)
     {
-        // Select string representation for the boolean values using ternary logic.
-        // Disassembly: cmovne instructions for "true"/"false" selection.
-        const TCHAR* newStatusStr = isDisconnected ? TEXT("true") : TEXT("false");
-        const TCHAR* oldStatusStr = this->_isDisconnected ? TEXT("true") : TEXT("false");
-
-        // Log the transition.
-        // Disassembly: call FMsg::Logf_Internal__VA
-        UE_LOG(GameFlow, Log, TEXT("SetIsDisconnected from: %s to: %s"), oldStatusStr, newStatusStr);
+        const TCHAR* NewStatusStr = isDisconnected ? TEXT("true") : TEXT("false");
+        const TCHAR* OldStatusStr = this->_isDisconnected ? TEXT("true") : TEXT("false");
+        UE_LOG(GameFlow, Log, TEXT("SetIsDisconnected from: %s to: %s"), OldStatusStr, NewStatusStr);
     }
 
-    // Cache the context system pointer.
-    // Disassembly: mov rdx, qword [rbx+0x3b0]
-    UGameFlowContextSystem* contextSystem = this->_contextSystem;
-
-    // Update the internal state.
-    // Disassembly: mov byte [rbx+0x60b], dil
+    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
     this->_isDisconnected = isDisconnected;
 
-    // Check if the context system pointer is not null.
-    // Disassembly: test rdx, rdx -> je ...
-    if (contextSystem)
+    if (IsValid(ContextSystem))
     {
-        // Verify the object is valid (not marked as Pending Kill / Unreachable).
-        // The disassembly explicitly looks up the object flags in GUObjectArray and checks bit 29.
-        // In Unreal Engine C++, this is encapsulated in IsValid().
-        if (IsValid(contextSystem))
-        {
-            // Log the current contexts.
-            // Disassembly: call UGameFlowContextSystem::LogCurrentContexts
-            contextSystem->LogCurrentContexts();
-        }
+        ContextSystem->LogCurrentContexts();
     }
 }
 
@@ -6755,12 +3923,8 @@ void UDBDGameInstance::SetNetworkConnectionCheckingEnabled(bool enabled, bool sk
 {
     if (enabled)
     {
-        // Check current network connectivity.
-        // Disassembly: call UDBDGameInstance::IsConnectedToNetwork
         if (this->IsConnectedToNetwork() == false)
         {
-            // If not connected, decide how to handle the disconnection based on skipTimeout.
-            // Disassembly: test bl, bl -> je ...
             if (skipTimeout != false)
             {
                 this->FinalNetworkConnectionCheck();
@@ -6771,65 +3935,59 @@ void UDBDGameInstance::SetNetworkConnectionCheckingEnabled(bool enabled, bool sk
             }
         }
 
-        // Bind a lambda to the global MatchmakingRequiresReconnectDelegate.
-        // Disassembly: call BindLambda
-        // The exact body of the lambda is inlined/hidden, but it captures 'this'.
         IMatchmakingPresenceSubsystem::MatchmakingRequiresReconnectDelegate.BindLambda([this]()
-            {
-                // Lambda implementation details are abstracted in the bind call.
-            });
+        {
+            this->_initializedFromCloud = false;
+            this->ShowSystemPrompt(0x82);
+            UE_LOG(GameFlow, Verbose, TEXT("vvv OnLeavingOnlineMultiplayer vvv"));
+        });
 
-        // Check if we are already listening for connection changes.
-        // Disassembly: cmp qword [rdi+0x3a0], 0x0
         if (this->_onConnectionChangedHandle.IsValid() == false)
         {
-            // Get the OnlineSubsystem instance.
-            // Disassembly: call IOnlineSubsystem::Get
-            IOnlineSubsystem* onlineSubsystem = IOnlineSubsystem::Get();
+            FOnConnectionStatusChangedDelegate ConnectionChangedDelegate = FOnConnectionStatusChangedDelegate::CreateLambda(
+                [this](EOnlineServerConnectionStatus::Type LastConnectionState, EOnlineServerConnectionStatus::Type ConnectionState)
+                {
+                    this->_ConnectionStatus = ConnectionState;
 
-            if (onlineSubsystem)
-            {
-                // Register a delegate to listen for connection status changes.
-                // The disassembly constructs a functor/lambda delegate and calls the virtual function at offset 0x148.
-                // Offset 0x148 corresponds to AddOnConnectionStatusChangedDelegate_Handle in IOnlineSubsystem.
-                this->_onConnectionChangedHandle = onlineSubsystem->AddOnConnectionStatusChangedDelegate_Handle(
-                    FOnConnectionStatusChangedDelegate::CreateLambda([this](EOnlineServerConnectionStatus::Type ConnectionStatus)
+                    if (ConnectionState == EOnlineServerConnectionStatus::Type::Normal ||
+                        ConnectionState == EOnlineServerConnectionStatus::Type::Connected)
+                    {
+                        this->TimerManager->ClearTimer(this->_onNetworkConnectionTimedOut);
+                        this->_onNetworkConnectionTimedOut.Invalidate();
+                    }
+                    else if (this->IsConnectedToNetwork() == false)
+                    {
+                        if (this->_networkConnectionMonitoringOnly == false)
                         {
-                            // Lambda body for connection status change.
-                        })
-                );
+                            this->OnNetworkConnectionLossDetected();
+                        }
+                        else
+                        {
+                            this->_networkFailureDetected = true;
+                        }
+                    }
+                });
+
+            IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get();
+            if (OnlineSubsystem != nullptr)
+            {
+                this->_onConnectionChangedHandle = OnlineSubsystem->AddOnConnectionStatusChangedDelegate_Handle(ConnectionChangedDelegate);
             }
         }
     }
     else
     {
-        // Clear the network connection timeout timer.
-        // Disassembly: call FTimerManager::InternalClearTimer
-        this->TimerManager->InternalClearTimer(&this->_onNetworkConnectionTimedOut);
+        this->TimerManager->ClearTimer(this->_onNetworkConnectionTimedOut);
+        this->_onNetworkConnectionTimedOut.Invalidate();
 
-        // Explicitly invalidate the timer handle.
-        // Disassembly: mov qword [rdi+0x398], rsi
-        this->_onNetworkConnectionTimedOut.Handle = 0;
-
-        // Get the OnlineSubsystem to unregister the delegate.
-        // Disassembly: call IOnlineSubsystem::Get
-        IOnlineSubsystem* onlineSubsystem = IOnlineSubsystem::Get();
-
-        if (onlineSubsystem)
+        FDelegateHandle ConnectionChangedHandle = this->_onConnectionChangedHandle;
+        IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get();
+        if (OnlineSubsystem != nullptr)
         {
-            // Unregister the connection status changed delegate.
-            // Virtual function at offset 0x150 corresponds to ClearOnConnectionStatusChangedDelegate_Handle.
-            // Disassembly: call qword [r8+0x150]
-            onlineSubsystem->ClearOnConnectionStatusChangedDelegate_Handle(this->_onConnectionChangedHandle);
+            OnlineSubsystem->ClearOnConnectionStatusChangedDelegate_Handle(ConnectionChangedHandle);
         }
-
-        // Reset the local handle.
-        // Disassembly: mov qword [rdi+0x3a0], rsi
         this->_onConnectionChangedHandle.Reset();
 
-        // Unbind the global MatchmakingRequiresReconnectDelegate.
-        // The massive block of assembly (memmove, realloc, free) starting at 14027389a
-        // is the inlined implementation of TBaseMulticastDelegate::Unbind / Clear.
         IMatchmakingPresenceSubsystem::MatchmakingRequiresReconnectDelegate.Unbind();
     }
 }
@@ -6839,22 +3997,15 @@ void UDBDGameInstance::SetNetworkConnectionCheckingEnabled(bool enabled, bool sk
 
 void UDBDGameInstance::SetNetworkConnectionMonitoringOnly(bool enabled)
 {
-    // Check if the state is actually changing.
-    // Disassembly: cmp byte [rcx+0x609], dl -> je ...
     if (this->_networkConnectionMonitoringOnly == enabled)
     {
         return;
     }
 
-    // Update the monitoring mode flag.
-    // Disassembly: mov byte [rcx+0x609], dl
     this->_networkConnectionMonitoringOnly = enabled;
 
-    // If we are enabling monitoring only mode, reset the failure detected flag.
-    // Disassembly: test dl, dl -> je ...
     if (enabled != false)
     {
-        // Disassembly: mov byte [rcx+0x608], 0x0
         this->_networkFailureDetected = false;
     }
 }
@@ -6864,29 +4015,19 @@ void UDBDGameInstance::SetNetworkConnectionMonitoringOnly(bool enabled)
 
 void UDBDGameInstance::SetShowLoadingIcon(bool show)
 {
-    UUIController* uiController = nullptr;
-
-    // Check if the Context System exists.
-    // Disassembly: mov rcx, qword [rcx+0x3b0] -> test rcx, rcx
-    if (this->_contextSystem)
+    UUIController* UIController = nullptr;
+    if (this->_contextSystem != nullptr)
     {
-        // Check if the Root Movie exists within the Context System.
-        // Disassembly: mov rcx, qword [rcx+0x88] -> test rcx, rcx
-        if (this->_contextSystem->m_RootMovie)
+        URootMovie* RootMovie = this->_contextSystem->m_RootMovie;
+        if (RootMovie != nullptr)
         {
-            // Retrieve the UI Controller from the Root Movie.
-            // Disassembly: mov rcx, qword [rcx+0x98]
-            uiController = this->_contextSystem->m_RootMovie->m_UIController;
+            UIController = RootMovie->m_UIController;
         }
     }
 
-    // If a valid UI Controller was found, call the display function.
-    // Disassembly: test rcx, rcx -> jne UUIController::DisplayLoadingAnimation
-    if (uiController)
+    if (UIController != nullptr)
     {
-        // Tail call optimization in disassembly (JMP instead of CALL).
-        // The 'show' argument (passed in RDX/DL) is preserved throughout the pointer traversal.
-        uiController->DisplayLoadingAnimation(show);
+        UIController->DisplayLoadingAnimation(show);
     }
 }
 
@@ -6895,76 +4036,46 @@ void UDBDGameInstance::SetShowLoadingIcon(bool show)
 
 bool UDBDGameInstance::ShouldResetPlayerData(bool fromOfflineLobby)
 {
-    // Check if the GameType in persistent data is set to 1 (likely EGameType::KillYourFriends / Custom).
-    // Disassembly: cmp byte [rax+0x60], 0x1 -> jne ...
-    if (this->_persistentData->_gamePersistentData.LastSessionInfos.GameType != 1)
+    if (this->_persistentData->_gamePersistentData.LastSessionInfos.GameType != EGameType::PartyMode)
     {
         return false;
     }
 
-    // If explicitly coming from an offline lobby, force a reset.
-    // Disassembly: test dl, dl -> jne ...
     if (fromOfflineLobby != false)
     {
         return true;
     }
 
-    // Load the "OnlinePresence" module.
-    // Disassembly: call FModuleManager::LoadModuleChecked
-    IOnlinePresencePlugin* onlinePresencePlugin = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
-
-    // Check if the online presence plugin is ready/connected via virtual function at offset 0xA0.
-    // Disassembly: call qword [rdx+0xa0]
-    if (onlinePresencePlugin->IsConnected() == false)
+    IOnlinePresencePlugin& OnlinePresence = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName(TEXT("OnlinePresence")));
+    if (OnlinePresence.IsConnected() == false)
     {
         return true;
     }
 
-    // Retrieve the matchmaking subsystem.
-    // Disassembly: call IOnlinePresencePlugin::Matchmaking
-    // Note: This returns a TSharedRef/TSharedPtr, handling reference counting seen in disassembly.
-    TSharedPtr<IMatchmakingPresenceSubsystem> matchmakingSubsystem = onlinePresencePlugin->Matchmaking();
-
-    // Retrieve the active session (GameSessionName) via virtual function at offset 0x168.
-    // Disassembly: call qword [rax+0x168]
-    FNamedOnlineSession* onlineSession = matchmakingSubsystem->GetNamedSession(FName("GameSession"));
-    if (onlineSession == nullptr)
+    TSharedRef<IMatchmakingPresenceSubsystem> MatchmakingSubsystem = IOnlinePresencePlugin::Matchmaking();
+    FNamedOnlineSession* OnlineSession = MatchmakingSubsystem->GetNamedSession(GameSessionName);
+    if (OnlineSession == nullptr)
     {
         return true;
     }
 
-    // Extract the OwningUserId (FUniqueNetId) from the session object (Offset 0x8).
-    // Disassembly: mov rsi, qword [rax+0x8]
-    FUniqueNetId* sessionOwnerId = onlineSession->OwningUserId;
-
-    if (sessionOwnerId == nullptr)
+    if (OnlineSession->OwningUserId.IsValid() == false)
     {
         return true;
     }
 
-    // Retrieve the cached Host ID from the persistent data.
-    // Disassembly: mov rcx, qword [rax+0x68]
-    FUniqueNetId* storedHostId = this->_persistentData->_gamePersistentData.LastSessionInfos.Host.Object;
-
-    if (storedHostId == nullptr)
+    if (this->_persistentData->_gamePersistentData.LastSessionInfos.Host.IsValid() == false)
     {
         return true;
     }
 
-    // Convert both IDs to Hex Strings for comparison.
-    // Disassembly: call FUniqueNetId::GetHexEncodedString
-    FString sessionOwnerHex = sessionOwnerId->GetHexEncodedString();
-    FString storedHostHex = storedHostId->GetHexEncodedString();
-
-    // Compare the hex strings case-insensitively.
-    // Disassembly: call FGenericPlatformStricmp::CompatibleCharTypesStricmp
-    if (sessionOwnerHex.Equals(storedHostHex, ESearchCase::IgnoreCase))
+    FString StoredHostHex = this->_persistentData->_gamePersistentData.LastSessionInfos.Host->GetHexEncodedString();
+    FString SessionOwnerHex = OnlineSession->OwningUserId->GetHexEncodedString();
+    if (SessionOwnerHex.Equals(StoredHostHex, ESearchCase::IgnoreCase))
     {
-        // If the IDs match, we are still in the same session environment, so do NOT reset.
         return false;
     }
 
-    // If IDs do not match, we should reset the player data.
     return true;
 }
 
@@ -7020,32 +4131,15 @@ void UDBDGameInstance::ShowNetworkErrorPrompt()
 
 
 
-void UDBDGameInstance::ShowSystemPrompt(uint32_t transitionId)
+void UDBDGameInstance::ShowSystemPrompt(uint32_t transitionId) const
 {
-    // Check if the Context System exists (offset 0x3b0).
-    // Disassembly: test rax, rax -> je 0x140275ed0
     if (this->_contextSystem == nullptr)
     {
         return;
     }
 
-    // Access the 'm_SystemPromptsContextGroup' which is a std::shared_ptr<CTX::ContextGroup>.
-    // The disassembly explicitly manipulates the reference count (_Rep) to ensure the object
-    // stays alive during the call (standard shared_ptr behavior).
-    // Disassembly: lock inc dword [rbx+0x8] (Increment Ref Count)
-    if (this->_contextSystem->m_SystemPromptsContextGroup)
-    {
-        // Call RequestTransition on the context group.
-        // The function returns a shared_ptr (TransitionHandleGroup), but the disassembly
-        // immediately destroys it (decrements ref count), meaning the return value is ignored.
-        // Arguments:
-        // Arg1 (R8): 1
-        // Arg2 (R9): transitionId
-        // Arg3 (Stack): 1
-        // Disassembly: call CTX::ContextGroup::RequestTransition
-        this->_contextSystem->m_SystemPromptsContextGroup->RequestTransition(1, transitionId, 1);
-    }
-    // The compiler automatically handles the decrement of the reference counts (destructors) here.
+    std::shared_ptr<CTX::ContextGroup> systemPromptsContextGroup = this->_contextSystem->m_SystemPromptsContextGroup;
+    systemPromptsContextGroup->RequestTransition(1, transitionId, 1);
 }
 
 
@@ -7076,144 +4170,95 @@ void UDBDGameInstance::ShowSystemPromptWithCallback(uint32_t transitionId, FSimp
 
 void UDBDGameInstance::Shutdown()
 {
-    // Cleanup Context System and Online Sessions.
-    // Disassembly checks if _contextSystem is valid (not pending kill).
-    if (this->_contextSystem && IsValid(this->_contextSystem))
+    if (IsValid(this->_contextSystem))
     {
-        UOnlineSystemHandler* onlineSystemHandler = this->_contextSystem->m_OnlineSystemHandler;
-
-        // Cleanup Online System Handler sessions.
-        if (onlineSystemHandler && IsValid(onlineSystemHandler))
+        UOnlineSystemHandler* OnlineSystemHandler = this->_contextSystem->m_OnlineSystemHandler;
+        if (IsValid(OnlineSystemHandler))
         {
-            // Destroy Game and Party sessions.
-            // Arguments: SessionName, bEndGame (bool).
-            // data_143621a20 -> NAME_GameSession
-            // data_143621a28 -> NAME_PartySession
-            onlineSystemHandler->DestroyExistingSession(NAME_GameSession, true);
-            onlineSystemHandler->DestroyExistingSession(NAME_PartySession, true);
+            OnlineSystemHandler->DestroyExistingSession(GameSessionName, true);
+            OnlineSystemHandler->DestroyExistingSession(PartySessionName, true);
         }
+    }
 
-        // Terminate the context system.
+    if (this->_contextSystem != nullptr)
+    {
         this->_contextSystem->Terminate();
         this->_contextSystem = nullptr;
     }
 
-    // Reset pointers to various subsystems.
-    this->DesignTunables = nullptr;
-    this->RegionFinder = nullptr;
-    this->_playerDataFacade = nullptr;
-    this->_persistentData = nullptr;
-
-    // Destroy Sound Event System.
-    // This is a raw pointer (not UObject), so it is explicitly deleted.
-    if (this->_soundEventSystem)
+    if (this->DesignTunables != nullptr)
     {
-        // Disassembly: operator delete(ptr, 0x70)
+        this->DesignTunables = nullptr;
+    }
+    if (this->RegionFinder != nullptr)
+    {
+        this->RegionFinder = nullptr;
+    }
+    if (this->_playerDataFacade != nullptr)
+    {
+        this->_playerDataFacade = nullptr;
+    }
+    if (this->_persistentData != nullptr)
+    {
+        this->_persistentData = nullptr;
+    }
+
+    if (this->_soundEventSystem != nullptr)
+    {
         delete this->_soundEventSystem;
         this->_soundEventSystem = nullptr;
     }
 
-    // Clear Game Event Tracker.
-    if (this->GameEventTracker && IsValid(this->GameEventTracker))
+    if (IsValid(this->GameEventTracker))
     {
         this->GameEventTracker = nullptr;
     }
 
-    // Interact with OnlinePresence module for cleanup.
-    // Calls specific virtual functions on the module interface.
-    IOnlinePresencePlugin* onlinePresence = FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName("OnlinePresence"));
-    if (onlinePresence)
-    {
-        // Disassembly: call qword [rdx+0x60]
-        // Offset 0x60 (96 decimal) -> Index 12 in VTable.
-        onlinePresence->Disconnect();
+    FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName(TEXT("OnlinePresence"))).Disconnect();
+    FModuleManager::LoadModuleChecked<IOnlinePresencePlugin>(FName(TEXT("OnlinePresence"))).Shutdown();
 
-        // Disassembly: call qword [rdx+0x68]
-        // Offset 0x68 (104 decimal) -> Index 13 in VTable.
-        onlinePresence->Shutdown();
+    if (this->KeyDisplayInfo != nullptr)
+    {
+        this->KeyDisplayInfo = nullptr;
     }
 
-    this->KeyDisplayInfo = nullptr;
-
-    // Stop and destroy the global/static Dump Thread Task.
-    // Address is relative (rel dumpThreadTask), implying a file-static or global variable.
-    if (DumpThreadTask)
+    if (dumpThreadTask != nullptr)
     {
-        // Stop the task.
-        DumpThreadTask->Stop();
-
-        // Wait for the thread to finish.
-        if (DumpThreadTask->Thread)
-        {
-            DumpThreadTask->Thread->WaitForCompletion();
-        }
-
-        // Delete the task.
-        delete DumpThreadTask;
-        DumpThreadTask = nullptr;
+        dumpThreadTask->Stop();
+        dumpThreadTask->thread_->WaitForCompletion();
+        delete dumpThreadTask;
+        dumpThreadTask = nullptr;
     }
 
-    // Cleanup Easy Anti-Cheat (EAC).
-    if (this->_eac && IsValid(this->_eac))
+    if (IsValid(this->_eac))
     {
         UDBDEasyAntiCheat::DestroySession(this->_eac);
         UDBDEasyAntiCheat::DestroyClient(this->_eac);
     }
 
-    // Unregister Input PreProcessor (Analog Cursor).
-    if (FSlateApplication::IsInitialized())
-    {
-        // Pass a null shared pointer to clear the processor.
-        FSlateApplication::Get().SetInputPreProcessor(nullptr);
-    }
-
-    // Reset the local shared pointer to the analog cursor.
-    // Disassembly: explicitly decrements reference counts (destructor of TSharedPtr).
+    FSlateApplication::Get().SetInputPreProcessor(true, nullptr);
     this->AnalogCursor = nullptr;
 
-    // Call parent implementation.
-    // Disassembly: jmp UGameInstance::Shutdown (Tail call)
     Super::Shutdown();
 }
 
 
 
 
-void UDBDGameInstance::SimulateOfferingSequence(const TArray<FName>* offerings, bool playSequence)
+void UDBDGameInstance::SimulateOfferingSequence(const TArray<FName>& offerings, bool playSequence)
 {
-    // Set the simulation flow flag to true.
-    // Disassembly: mov byte [rcx+0x3e8], 0x1
     this->_simulationFlow = true;
 
-    // Create a local copy of the offerings array.
-    // The disassembly explicitly resizes and memcopies the data, which represents the TArray copy constructor.
-    // TArray<FName> localOfferings = *offerings;
-    TArray<FName> localOfferings;
-    localOfferings = *offerings;
-
-    // Retrieve the World pointer via virtual function call.
-    // Offset 0x108 corresponds to index 33 in the VTable, which is GetWorld() in AActor/UObject.
-    // Disassembly: call qword [rax+0x108]
     UWorld* world = this->GetWorld();
+    this->GetOfferingHandler()->SetupOfferingSimulation(world, offerings);
 
-    // Setup the offering simulation in the handler using the local copy of offerings.
-    // Disassembly: call UDBDGameInstance::GetOfferingHandler -> call UOfferingHandler::SetupOfferingSimulation
-    this->GetOfferingHandler()->SetupOfferingSimulation(world, localOfferings);
-
-    // Check if the visual sequence should be played.
-    // Disassembly: test bpl, bpl -> je ...
-    if (playSequence != false)
+    if (playSequence == false)
     {
-        // Start the offering sequence animation/logic.
-        // Disassembly: call UDBDGameInstance::StartOfferingSequence
-        this->StartOfferingSequence();
+        this->GetOfferingHandler()->ProcessOfferings(&this->_resultEffects01);
     }
     else
     {
-        // Process the offerings immediately without playing the sequence.
-        // The results are stored in the member variable _resultEffects01 (offset 0x128).
-        // Disassembly: call UOfferingHandler::ProcessOfferings
-        this->GetOfferingHandler()->ProcessOfferings(&this->_resultEffects01);
+        this->StartOfferingSequence();
     }
 }
 
@@ -7222,68 +4267,33 @@ void UDBDGameInstance::SimulateOfferingSequence(const TArray<FName>* offerings, 
 
 void UDBDGameInstance::SimulatePerk(TArray<FName> perks, int32 level)
 {
-    // Retrieve the list of current in-game players.
-    // Disassembly: call UDBDGameInstance::GetInGamePlayers
-    TArray<ADBDPlayer*> inGamePlayers;
-    this->GetInGamePlayers(inGamePlayers);
+    TArray<ADBDPlayer*> inGamePlayers = this->GetInGamePlayers();
 
-    // Iterate through each player.
     for (ADBDPlayer* player : inGamePlayers)
     {
-        // Basic validity check (pointer not null and object valid).
-        // Disassembly: checks GUObjectArray flags.
-        if (player == nullptr || IsValid(player) == false)
+        if (IsValid(player) == false || player->IsActorBeingDestroyed() == true || IsValid(player) == false || player->IsValidImpl() == false)
         {
             continue;
         }
 
-        // Check a specific boolean flag at offset 0x140, bit 2 (Value 4).
-        // If this bit is set, skip the player (e.g., IsSpectator or similar state).
-        // Disassembly: test byte [rdi+0x140], 0x4 -> jne ...
-        bool bShouldSkip = player->bActorIsBeingDestroyed != 0;
-        if (bShouldSkip)
-        {
-            continue;
-        }
-
-        // Call a virtual function at a very high offset (0x1070 / 4208) to verify if the player can receive perks.
-        // Disassembly: call qword [rax+0x1070]
-        if (player->IsValidImpl() == false)
-        {
-            continue;
-        }
-
-        // Iterate through the provided perks array.
         for (const FName& perkId : perks)
         {
-            // Retrieve the perk data from DesignTunables.
-            // Disassembly: call UDBDDesignTunables::GetPerkData
             FPerkProperties* perkData = UDBDDesignTunables::GetPerkData(this->DesignTunables, perkId, 1);
-
-            if (perkData)
+            if (perkData != nullptr)
             {
-                // Check if the perk role matches the player's role.
-                // Disassembly: call ADBDPlayer::GetPlayerRole
                 if (perkData->Role == player->GetPlayerRole())
                 {
-                    // Determine the level to spawn. Capped at 2.
-                    // Disassembly: mov r8d, 2; cmp r15d, r8d; cmovle r8d, r15d
                     int32 spawnLevel = 2;
                     if (level <= 2)
                     {
                         spawnLevel = level;
                     }
 
-                    // Spawn the perk on the server (or simulate it).
-                    // Disassembly: call ADBDPlayer::Server_SpawnPerk
                     player->Server_SpawnPerk(perkId, spawnLevel);
                 }
             }
         }
     }
-
-    // The 'perks' array passed by value is destroyed here (memory freed).
-    // Disassembly: call FMemory::Free (for perks buffer)
 }
 
 
@@ -7291,28 +4301,10 @@ void UDBDGameInstance::SimulatePerk(TArray<FName> perks, int32 level)
 
 void UDBDGameInstance::SoundBankLoadRequest(ULoadAsyncBankData* data)
 {
-    // Attempt to enter the critical section to protect the pending load array.
-    // The disassembly explicitly calls the Windows API primitives.
-    // Disassembly: call TryEnterCriticalSection -> test eax, eax -> jne ...
-    if (TryEnterCriticalSection(&this->LoadAudioCriticalSection) == false)
-    {
-        // If the attempt failed, block until the critical section can be entered.
-        // Disassembly: call EnterCriticalSection
-        EnterCriticalSection(&this->LoadAudioCriticalSection);
-    }
-
-    // Add the load data request to the pending array (AddUnique ensures no duplicates).
-    // Disassembly: lea rcx, [rsi+0x430] -> call TArray::AddUniqueImpl
+    this->LoadAudioCriticalSection.Lock();
     this->_asyncAudioBanksPendingLoadData.AddUnique(data);
+    this->LoadAudioCriticalSection.Unlock();
 
-    // Release the critical section.
-    // Disassembly: call LeaveCriticalSection
-    LeaveCriticalSection(&this->LoadAudioCriticalSection);
-
-    // Initiate the asynchronous load of the AkAudioBank.
-    // The disassembly loads the 'Bank' property from offset 0x28 of the data object.
-    // It passes a static/global callback function 'HandleAudioBankLoaded'.
-    // Disassembly: mov rcx, qword [rdi+0x28] -> jmp UAkAudioBank::LoadAsync
     UAkAudioBank::LoadAsync(data->Bank, &HandleAudioBankLoaded, data);
 }
 
@@ -7321,31 +4313,13 @@ void UDBDGameInstance::SoundBankLoadRequest(ULoadAsyncBankData* data)
 
 void UDBDGameInstance::SoundBankLoaded(ULoadAsyncBankData* data)
 {
-    // Enter critical section to safely modify the pending load list.
-    // Disassembly: call TryEnterCriticalSection / EnterCriticalSection
-    if (TryEnterCriticalSection(&this->LoadAudioCriticalSection) == false)
-    {
-        EnterCriticalSection(&this->LoadAudioCriticalSection);
-    }
-
-    // Remove the data object from the pending loads array.
-    // Disassembly: call TArray::RemoveAll (via lambda predicate)
+    this->LoadAudioCriticalSection.Lock();
     this->_asyncAudioBanksPendingLoadData.Remove(data);
+    this->LoadAudioCriticalSection.Unlock();
 
-    // Leave critical section.
-    // Disassembly: call LeaveCriticalSection
-    LeaveCriticalSection(&this->LoadAudioCriticalSection);
-
-    // Retrieve the UAkAudioBank from the data object.
-    // Disassembly: mov rcx, qword [rax+0x28]
     UAkAudioBank* loadedBank = data->Bank;
-
-    // Check if the bank pointer is valid and the object itself is valid (not pending kill).
-    // Disassembly: IsValid check logic via GUObjectArray.
-    if (loadedBank && IsValid(loadedBank))
+    if (IsValid(loadedBank))
     {
-        // Add the loaded bank to the persistent list of audio banks.
-        // Disassembly: call TArray::AddUniqueImpl
         this->_audioBanks.AddUnique(loadedBank);
     }
 }
@@ -7355,50 +4329,13 @@ void UDBDGameInstance::SoundBankLoaded(ULoadAsyncBankData* data)
 
 void UDBDGameInstance::StartContextSystem()
 {
-    // Check if the context system is already initialized.
-    // Disassembly: cmp qword [rcx+0x3b0], 0x0 -> jne ...
     if (this->_contextSystem)
     {
         return;
     }
 
-    // Get the transient package to use as the outer for the new object.
-    // Disassembly: call GetTransientPackage
-    UPackage* transientPackage = GetTransientPackage();
-
-    // Ensure we are not creating this object inside a constructor (where default subobjects should be used).
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(transientPackage, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Retrieve the static class for UGameFlowContextSystem.
-    // Disassembly: call UGameFlowContextSystem::GetPrivateStaticClass
-    UClass* contextSystemClass = UGameFlowContextSystem::StaticClass();
-
-    // Create the new UGameFlowContextSystem object.
-    // In standard UE4 C++, this is NewObject<UGameFlowContextSystem>(GetTransientPackage()).
-    // The disassembly shows the internal call to StaticConstructObject_Internal.
-    // Arguments: Class, Outer, Name (None), Flags (RF_NoFlags), Template (nullptr), etc.
-    UGameFlowContextSystem* newContextSystem = (UGameFlowContextSystem*)StaticConstructObject_Internal(
-        contextSystemClass,
-        transientPackage,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
-
-    // Assign the new instance to the member variable.
-    // Disassembly: mov qword [rdi+0x3b0], rax
-    this->_contextSystem = newContextSystem;
-
-    // Initialize the context system with the current game instance.
-    // Disassembly: call FSignedArchiveReader::Seek
-    // NOTE: The symbol 'FSignedArchiveReader::Seek' in IDA/Decompilation is almost certainly incorrect
-    // and collides with 'UGameFlowContextSystem::Init' due to identical function signatures or offset.
-    // Contextually, we are initializing the system we just created.
-    this->_contextSystem->Init(this);
+    this->_contextSystem = NewObject<UGameFlowContextSystem>(GetTransientPackage());
+    this->_contextSystem->Start(this);
 }
 
 
@@ -7406,68 +4343,13 @@ void UDBDGameInstance::StartContextSystem()
 
 void UDBDGameInstance::StartDesignTunables()
 {
-    // Check if the DesignTunables instance already exists.
-    // Disassembly: cmp qword [rcx+0xf0], 0x0 -> jne ...
     if (this->DesignTunables)
     {
         return;
     }
 
-    // Retrieve the target class class from the member variable (offset 0xe8).
-    // Disassembly: mov rsi, qword [rdi+0xe8]
-    UClass* tunablesClass = this->DesignTunableClass;
-
-    // Retrieve the static class of the base type UDBDDesignTunables for comparison.
-    // Disassembly: call UDBDDesignTunables::GetPrivateStaticClass
-    UClass* baseClass = UDBDDesignTunables::StaticClass();
-
-    UClass* classToSpawn = nullptr;
-
-    // Validate the class hierarchy.
-    // The disassembly performs a manual loop checking the SuperStruct chain to ensure 
-    // 'tunablesClass' is a child of 'baseClass'.
-    if (tunablesClass && baseClass)
-    {
-        UClass* currentStruct = tunablesClass;
-
-        // Loop through the inheritance chain.
-        // Disassembly: cmp rcx, rax ... mov rcx, qword [rcx+0x30]
-        while (currentStruct != baseClass)
-        {
-            // SuperStruct is at offset 0x30 in UStruct/UClass.
-            currentStruct = currentStruct->GetSuperClass();
-
-            // If we reach the root without finding the base class, it's invalid.
-            if (currentStruct == nullptr)
-            {
-                goto ClassValidationFailed;
-            }
-        }
-
-        // If the loop terminates because currentStruct == baseClass, the validation passed.
-        classToSpawn = tunablesClass;
-    }
-
-ClassValidationFailed:
-    // Ensure we are not inside a constructor, as NewObject/StaticConstructObject should not be used there.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(this, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Create the DesignTunables object.
-    // In UE4 C++, this is typically NewObject<UDBDDesignTunables>(this, classToSpawn).
-    // The disassembly calls the internal function directly.
-    // Arguments: Class, Outer, Name (None), Flags (RF_NoFlags), ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->DesignTunables = (UDBDDesignTunables*)StaticConstructObject_Internal(
-        classToSpawn,
-        this,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
+    UClass* classToSpawn = this->DesignTunableClass;
+    this->DesignTunables = NewObject<UDBDDesignTunables>(this, classToSpawn);
 }
 
 
@@ -7475,37 +4357,12 @@ ClassValidationFailed:
 
 void UDBDGameInstance::StartGameEventSystem()
 {
-    // Check if the GameEventTracker already exists and is valid.
-    // Disassembly checks GUObjectArray flags directly (bit 29) to determine validity.
-    // In UE4 C++, IsValid() encapsulates this check.
-    if (this->GameEventTracker && IsValid(this->GameEventTracker))
+    if (IsValid(this->GameEventTracker))
     {
         return;
     }
 
-    // Ensure we are not inside a constructor.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(this, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Retrieve the static class for UGameEventTracker.
-    // Disassembly: call UGameEventTracker::GetPrivateStaticClass
-    UClass* trackerClass = UGameEventTracker::StaticClass();
-
-    // Create the new UGameEventTracker object.
-    // In standard UE4 C++, this is NewObject<UGameEventTracker>(this).
-    // The disassembly shows the internal call to StaticConstructObject_Internal.
-    // Arguments: Class, Outer (this), Name (None), Flags (RF_NoFlags), ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->GameEventTracker = (UGameEventTracker*)StaticConstructObject_Internal(
-        trackerClass,
-        this,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
+    this->GameEventTracker = NewObject<UGameEventTracker>(this);
 }
 
 
@@ -7513,41 +4370,19 @@ void UDBDGameInstance::StartGameEventSystem()
 
 void UDBDGameInstance::StartGameInstance()
 {
-    // Call the base class implementation first.
-    // Disassembly: call UGameInstance::StartGameInstance
     Super::StartGameInstance();
 
-    // Check if the WorldContext is valid and not a PIE (Play In Editor) world?
-    // Disassembly: cmp byte [rax], 0x3 -> je ... (Value 3 usually corresponds to EditorPreview or similiar, but logic checks != 3)
-    // Actually, checking WorldType != EWorldType::Editor (which is 3).
-    if (this->WorldContext && this->WorldContext->WorldType != EWorldType::Editor)
+    if (this->WorldContext && this->WorldContext->WorldType != EWorldType::PIE)
     {
-        // Initialize the Context System.
-        // Disassembly: call UDBDGameInstance::StartContextSystem
         this->StartContextSystem();
-
-        // Initialize the Bloodweb Manager.
-        // Disassembly: call UDBDGameInstance::GetBloodWebManager -> call UBloodwebManager::Init
-        // Arguments: this (GameInstance), DesignTunables
         this->GetBloodWebManager()->Init(this, this->DesignTunables);
 
-        // Retrieve the current Slate Application and the active top-level window.
-        // Disassembly: call FSlateApplication::GetActiveTopLevelWindow
-        if (FSlateApplication::IsInitialized())
+        TSharedPtr<SWindow> ActiveWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
+        if (ActiveWindow.IsValid())
         {
-            TSharedPtr<SWindow> ActiveWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
-
-            if (ActiveWindow.IsValid())
-            {
-                // Override the window's close request handler.
-                // The disassembly constructs a delegate binding to UDBDGameInstance::WindowCloseRequested.
-                // Disassembly: calls to SWindow::SetRequestDestroyWindowOverride with a bound delegate.
-                ActiveWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateUObject(this, &UDBDGameInstance::WindowCloseRequested));
-            }
+            ActiveWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateUObject(this, &UDBDGameInstance::WindowCloseRequested));
         }
 
-        // Initialize the Analog Cursor (gamepad support).
-        // Disassembly: call UDBDGameInstance::InitAnalogCursor
         this->InitAnalogCursor();
     }
 }
@@ -7557,40 +4392,12 @@ void UDBDGameInstance::StartGameInstance()
 
 void UDBDGameInstance::StartKeyDisplayInfo()
 {
-    // Check if the KeyDisplayInfo object already exists.
-    // Disassembly: cmp qword [rcx+0x110], 0x0 -> jne ...
     if (this->KeyDisplayInfo)
     {
         return;
     }
 
-    // Get the transient package to use as the outer.
-    // Disassembly: call GetTransientPackage
-    UPackage* transientPackage = GetTransientPackage();
-
-    // Ensure we are not inside a constructor.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(transientPackage, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Retrieve the static class for UDBDKeyDisplayInfo.
-    // Disassembly: call UDBDKeyDisplayInfo::GetPrivateStaticClass
-    UClass* displayInfoClass = UDBDKeyDisplayInfo::StaticClass();
-
-    // Create the new UDBDKeyDisplayInfo object.
-    // In standard UE4 C++, this is NewObject<UDBDKeyDisplayInfo>(GetTransientPackage()).
-    // The disassembly calls StaticConstructObject_Internal directly.
-    // Arguments: Class, Outer, Name, Flags, ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->KeyDisplayInfo = (UDBDKeyDisplayInfo*)StaticConstructObject_Internal(
-        displayInfoClass,
-        transientPackage,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
+    this->KeyDisplayInfo = NewObject<UDBDKeyDisplayInfo>(GetTransientPackage());
 }
 
 
@@ -7657,40 +4464,12 @@ void UDBDGameInstance::StartOfferingSequence()
 
 void UDBDGameInstance::StartPersistenData()
 {
-    // Check if the PersistentData object already exists.
-    // Disassembly: cmp qword [rcx+0x3b8], 0x0 -> jne ...
     if (this->_persistentData)
     {
         return;
     }
 
-    // Get the transient package to use as the outer.
-    // Disassembly: call GetTransientPackage
-    UPackage* transientPackage = GetTransientPackage();
-
-    // Ensure we are not inside a constructor.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(transientPackage, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Retrieve the static class for UDBDPersistentData.
-    // Disassembly: call UDBDPersistentData::GetPrivateStaticClass
-    UClass* persistentDataClass = UDBDPersistentData::StaticClass();
-
-    // Create the new UDBDPersistentData object.
-    // In standard UE4 C++, this is NewObject<UDBDPersistentData>(GetTransientPackage()).
-    // The disassembly calls StaticConstructObject_Internal directly.
-    // Arguments: Class, Outer, Name, Flags, ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->_persistentData = (UDBDPersistentData*)StaticConstructObject_Internal(
-        persistentDataClass,
-        transientPackage,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
+    this->_persistentData = NewObject<UDBDPersistentData>(GetTransientPackage());
 }
 
 
@@ -7698,44 +4477,12 @@ void UDBDGameInstance::StartPersistenData()
 
 void UDBDGameInstance::StartPlayerDataFacade()
 {
-    // Check if the PlayerDataFacade object already exists.
-    // Disassembly: cmp qword [rcx+0x3c0], 0x0 -> jne ...
     if (this->_playerDataFacade)
     {
         return;
     }
 
-    // Get the transient package to use as the Outer for the new object.
-    // Disassembly: call GetTransientPackage
-    UPackage* transientPackage = GetTransientPackage();
-
-    // Ensure we are not inside a constructor.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(transientPackage, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Retrieve the static class for UPlayerDataStorageFacade.
-    // Disassembly: call UPlayerDataStorageFacade::GetPrivateStaticClass
-    UClass* facadeClass = UPlayerDataStorageFacade::StaticClass();
-
-    // Create the new UPlayerDataStorageFacade object.
-    // In standard UE4 C++, this is equivalent to NewObject<UPlayerDataStorageFacade>(GetTransientPackage()).
-    // The disassembly calls StaticConstructObject_Internal directly.
-    // Arguments: Class, Outer (transientPackage), Name (None), Flags (RF_NoFlags), ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->_playerDataFacade = (UPlayerDataStorageFacade*)StaticConstructObject_Internal(
-        facadeClass,
-        transientPackage,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
-
-    // Initialize the facade with the current Game Instance.
-    // Disassembly: call UPlayerDataStorageFacade::Init
-    // Arguments: this (Facade object in rcx), GameInstance (this in rdx)
+    this->_playerDataFacade = NewObject<UPlayerDataStorageFacade>(GetTransientPackage());
     this->_playerDataFacade->Init(this);
 }
 
@@ -7744,68 +4491,13 @@ void UDBDGameInstance::StartPlayerDataFacade()
 
 void UDBDGameInstance::StartRegionFinder()
 {
-    // Check if the RegionFinder instance already exists.
-    // Disassembly: cmp qword [rcx+0x100], 0x0 -> jne ...
     if (this->RegionFinder)
     {
         return;
     }
 
-    // Retrieve the target class from the member variable (offset 0xf8).
-    // Disassembly: mov rsi, qword [rdi+0xf8]
-    UClass* regionClass = this->RegionClass;
-
-    // Retrieve the static class of the base type URegionFinder for comparison.
-    // Disassembly: call URegionFinder::GetPrivateStaticClass
-    UClass* baseClass = URegionFinder::StaticClass();
-
-    UClass* classToSpawn = nullptr;
-
-    // Validate the class hierarchy.
-    // The disassembly performs a manual loop checking the SuperStruct chain to ensure
-    // 'regionClass' is a child of 'baseClass'.
-    if (regionClass && baseClass)
-    {
-        UClass* currentStruct = regionClass;
-
-        // Loop through the inheritance chain.
-        // Disassembly: cmp rcx, rax ... mov rcx, qword [rcx+0x30]
-        while (currentStruct != baseClass)
-        {
-            // SuperStruct is at offset 0x30 in UStruct/UClass.
-            currentStruct = currentStruct->GetSuperClass();
-
-            // If we reach the root without finding the base class, it's invalid.
-            if (currentStruct == nullptr)
-            {
-                goto ClassValidationFailed;
-            }
-        }
-
-        // If the loop terminates because currentStruct == baseClass, the validation passed.
-        classToSpawn = regionClass;
-    }
-
-ClassValidationFailed:
-    // Ensure we are not inside a constructor.
-    // Disassembly: call FObjectInitializer::AssertIfInConstructor
-    FObjectInitializer::AssertIfInConstructor(this, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSuobject<> instead."));
-
-    // Create the RegionFinder object.
-    // In UE4 C++, this is typically NewObject<URegionFinder>(this, classToSpawn).
-    // The disassembly calls the internal function directly.
-    // Arguments: Class, Outer, Name (None), Flags (RF_NoFlags), ...
-    // Disassembly: call StaticConstructObject_Internal
-    this->RegionFinder = (URegionFinder*)StaticConstructObject_Internal(
-        classToSpawn,
-        this,
-        NAME_None,
-        RF_NoFlags,
-        EInternalObjectFlags::None,
-        nullptr,
-        false,
-        nullptr
-    );
+    UClass* classToSpawn = this->RegionClass;
+    this->RegionFinder = NewObject<URegionFinder>(this, classToSpawn);
 }
 
 
@@ -7843,16 +4535,11 @@ AActor* UDBDGameInstance::TransitionToLighting(FName mapTheme, float interpolati
 
 void UDBDGameInstance::TravelToSplashScreen(uint32_t transitionId)
 {
-    // Validate transitionId.
-    // Disassembly: checks if (id - 0x29 > 1) and (id - 0x2c > 2) -> essentially range checking.
-    // 0x29 = 41, 0x2C = 44. Valid IDs seem to be 41, 42, 44, 45, 46.
-    bool bIsValidId = ((transitionId - 41) <= 1) || ((transitionId - 44) <= 2);
-    if (!bIsValidId)
+    if (transitionId - 0x29 > 1 && transitionId - 0x2c > 2)
     {
         return;
     }
 
-    // Check if already traveling.
     if (this->_travelingToSplash != false)
     {
         if (GameFlow.Verbosity >= 3)
@@ -7862,7 +4549,6 @@ void UDBDGameInstance::TravelToSplashScreen(uint32_t transitionId)
         return;
     }
 
-    // Check if showing a network error.
     if (this->_showingNetworkError != false)
     {
         if (GameFlow.Verbosity >= 3)
@@ -7872,40 +4558,28 @@ void UDBDGameInstance::TravelToSplashScreen(uint32_t transitionId)
         return;
     }
 
-    // Cancel matchmaking if active.
-    UOnlineSystemHandler* onlineHandler = this->GetOnlineSystemHandler();
-    if (onlineHandler && onlineHandler->IsQuickmatchInProgress())
+    UOnlineSystemHandler* OnlineSystemHandler = this->GetOnlineSystemHandler();
+    if (OnlineSystemHandler && OnlineSystemHandler->IsQuickmatchInProgress())
     {
-        onlineHandler->CancelMatchmaking();
+        OnlineSystemHandler->CancelMatchmaking();
     }
 
-    // Set traveling flag.
+    UGameFlowContextSystem* ContextSystem = this->_contextSystem;
     this->_travelingToSplash = true;
 
-    // Clear Overlay Contexts.
-    // Disassembly: call CTX::ContextGroup::RequestContextEnd
-    if (this->_contextSystem->m_OverlayContextGroup)
     {
-        this->_contextSystem->m_OverlayContextGroup->RequestContextEnd();
+        std::shared_ptr<CTX::ContextGroup> OverlayContextGroup = ContextSystem->m_OverlayContextGroup;
+        OverlayContextGroup->RequestContextEnd();
     }
 
-    // Clear System Prompt Contexts.
-    // Disassembly: call CTX::ContextGroup::RequestContextEnd
-    if (this->_contextSystem->m_SystemPromptsContextGroup)
     {
-        this->_contextSystem->m_SystemPromptsContextGroup->RequestContextEnd();
+        std::shared_ptr<CTX::ContextGroup> SystemPromptsContextGroup = ContextSystem->m_SystemPromptsContextGroup;
+        SystemPromptsContextGroup->RequestContextEnd();
     }
 
-    // Request transition on the main GameFlow context group.
-    // Disassembly: call CTX::ContextGroup::RequestTransition
-    // Arg1: ContextGroup Ptr
-    // Arg2: Return shared_ptr address
-    // Arg3: 4 (Priority?)
-    // Arg4: transitionId
-    // Arg5: 1
-    if (this->_contextSystem->m_GameFlowContextGroup)
     {
-        this->_contextSystem->m_GameFlowContextGroup->RequestTransition(4, transitionId, 1);
+        std::shared_ptr<CTX::ContextGroup> GameFlowContextGroup = ContextSystem->m_GameFlowContextGroup;
+        GameFlowContextGroup->RequestTransition(4, transitionId, 1);
     }
 }
 
@@ -7914,12 +4588,19 @@ void UDBDGameInstance::TravelToSplashScreen(uint32_t transitionId)
 
 void UDBDGameInstance::UnregisterSoundEventListener(FDelegateHandle handle)
 {
-    // Check if the SoundEventSystem pointer (offset 0x3c8) is valid
-    if (this->_soundEventSystem)
+    SoundEventSystem* soundEventSystem = this->_soundEventSystem;
+    if (soundEventSystem)
     {
-        // Forward the unregister request to the sound event system instance
-        this->_soundEventSystem->UnregisterSoundEventListener(handle); /* UNDEFINED ELEMENT */
+        soundEventSystem->UnregisterSoundEventListener(handle);
     }
+}
+
+
+
+
+void UDBDGameInstance::UpdateCampersStatus(const TMap<FString, uint8>& statuses)
+{
+    this->_cachePlayerStatus = statuses;
 }
 
 
@@ -7927,21 +4608,12 @@ void UDBDGameInstance::UnregisterSoundEventListener(FDelegateHandle handle)
 
 void UDBDGameInstance::UpdatePlayerIds()
 {
-    // Retrieve the World pointer via virtual function call (offset 0x108 in vtable)
     UWorld* World = this->GetWorld();
-
-    // Access the GameState from the World (offset 0x58)
     AGameState* GameState = World->GameState;
 
-    // Create a local copy of the PlayerArray from the GameState
-    // The ASM manually resizes and uses memcpy, which is standard TArray copy behavior
     TArray<APlayerState*> sortedPlayerArray = GameState->PlayerArray;
+    sortedPlayerArray.Sort(APlayerStateStartTimeSorter());
 
-    // Sort the local array using a custom predicate
-    // The specific logic of APlayerStateStartTimeSorter is not provided, but it orders players by start time
-    sortedPlayerArray.Sort(APlayerStateStartTimeSorter()); /* UNDEFINED ELEMENT */
-
-    // Loop 1: Invalidate IDs in the member PlayerIds array that are no longer present in the sorted active list
     if (this->PlayerIds.Num() > 0)
     {
         for (int32 i = 0; i < this->PlayerIds.Num(); ++i)
@@ -7949,10 +4621,8 @@ void UDBDGameInstance::UpdatePlayerIds()
             int32 CurrentId = this->PlayerIds[i];
             bool bIdFoundInSortedList = false;
 
-            // Search for the current ID in the sorted player list
             for (APlayerState* PlayerState : sortedPlayerArray)
             {
-                // Compare with APlayerState->PlayerId (offset 0x3a8)
                 if (PlayerState->PlayerId == CurrentId)
                 {
                     bIdFoundInSortedList = true;
@@ -7960,7 +4630,6 @@ void UDBDGameInstance::UpdatePlayerIds()
                 }
             }
 
-            // If the ID was not found in the active list, clear the slot (set to 0)
             if (bIdFoundInSortedList == false)
             {
                 this->PlayerIds[i] = 0;
@@ -7968,15 +4637,13 @@ void UDBDGameInstance::UpdatePlayerIds()
         }
     }
 
-    // Loop 2: Add new players from the sorted list into empty slots in PlayerIds
     if (sortedPlayerArray.Num() > 0)
     {
         for (APlayerState* PlayerState : sortedPlayerArray)
         {
-            int32 NewPlayerId = PlayerState->PlayerId; // Offset 0x3a8
+            int32 NewPlayerId = PlayerState->PlayerId;
             bool bAlreadyExists = false;
 
-            // Check if this player is already tracked in PlayerIds
             for (int32 ExistingId : this->PlayerIds)
             {
                 if (ExistingId == NewPlayerId)
@@ -7986,26 +4653,22 @@ void UDBDGameInstance::UpdatePlayerIds()
                 }
             }
 
-            // If the player is not tracked, find the first empty slot (0) and add them
             if (bAlreadyExists == false)
             {
                 if (this->PlayerIds.Num() > 0)
                 {
                     for (int32 j = 0; j < this->PlayerIds.Num(); ++j)
                     {
-                        // Check for an empty slot
                         if (this->PlayerIds[j] == 0)
                         {
                             this->PlayerIds[j] = NewPlayerId;
-                            break; // Stop after assigning to the first available slot
+                            break;
                         }
                     }
                 }
             }
         }
     }
-
-    // The local sortedPlayerArray is destroyed here, calling FMemory::Free implicitly as seen in the epilogue
 }
 
 
@@ -8013,48 +4676,13 @@ void UDBDGameInstance::UpdatePlayerIds()
 
 void UDBDGameInstance::WindowCloseRequested(const TSharedRef<SWindow>& window)
 {
-    // Check if the OnCloseRequested delegate is bound (DelegateSize != 0)
-    // The assembly performs manual pointer arithmetic to resolve the IDelegateInstance*
     if (this->_onCloseRequested.IsBound())
     {
-        // Access the underlying delegate instance interface
-        // Note: The pointer arithmetic in ASM resolves the 'secondary data' or inline allocator
-        auto* DelegateInstance = this->_onCloseRequested.GetDelegateInstance(); /* UNDEFINED ELEMENT: Accessing internal interface */
-
-        if (DelegateInstance)
+        if (this->_onCloseRequested.Execute())
         {
-            // First virtual function call [vtable + 0x38]
-            // In the assembly, 'window' (rdx) is passed to this call as it hasn't been clobbered yet.
-            // This function likely checks a condition or pre-validates the request.
-            bool bConditionMet = DelegateInstance->/* UNDEFINED VTABLE: offset 0x38 */(window);
-
-            if (bConditionMet)
-            {
-                // Re-validate the delegate instance (double-check pattern in ASM)
-                if (this->_onCloseRequested.IsBound())
-                {
-                    DelegateInstance = this->_onCloseRequested.GetDelegateInstance();
-
-                    // Second virtual function call [vtable + 0x60]
-                    // Here 'rdx' is clobbered by the pointer resolution, implying this call takes no arguments.
-                    // It returns a boolean indicating if the close request was handled.
-                    bool bHandled = DelegateInstance->/* UNDEFINED VTABLE: offset 0x60 */();
-
-                    // If the delegate returned true, we return immediately (preventing the default close)
-                    if (bHandled)
-                    {
-                        return;
-                    }
-                }
-            }
+            return;
         }
     }
 
-    // Default behavior: If delegate is unbound, or returned false, close all windows immediately
-    // Uses the global FSlateApplication instance
-    if (FSlateApplication::IsInitialized())
-    {
-        // Tail call in assembly
-        FSlateApplication::Get().CloseAllWindowsImmediately();
-    }
+    FSlateApplication::Get().CloseAllWindowsImmediately();
 }

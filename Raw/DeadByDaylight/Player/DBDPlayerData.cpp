@@ -69,6 +69,12 @@ bool UDBDPlayerData::IsLoadoutSpawned() const
     return this->_loadoutSpawned;
 }
 
+// starts at line 62
+bool UDBDPlayerData::Server_SetControlRotation_Validate(FRotator rotation)
+{
+    return true;
+}
+
 // starts at line 67
 void UDBDPlayerData::Server_SetControlRotation_Implementation(FRotator rotation)
 {
@@ -82,10 +88,22 @@ void UDBDPlayerData::Server_LightSpawned_Implementation()
     this->_lightSpawned = true;
 }
 
+// starts at line 77
+bool UDBDPlayerData::Server_LightSpawned_Validate()
+{
+    return true;
+}
+
 // starts at line 82
 void UDBDPlayerData::Server_LoadoutSpawned_Implementation()
 {
     this->_loadoutSpawned = true;
+}
+
+// starts at line 87
+bool UDBDPlayerData::Server_LoadoutSpawned_Validate()
+{
+    return true;
 }
 
 // starts at line 92
@@ -125,8 +143,8 @@ void UDBDPlayerData::Server_SetIntroCompleted_Implementation()
     this->_introCompleted = true;
 }
 
-// starts at line ???
-bool UDBDPlayerData::Server_LoadoutSpawned_Validate()
+// starts at line 108
+bool UDBDPlayerData::Server_SetIntroCompleted_Validate()
 {
     return true;
 }
@@ -134,31 +152,25 @@ bool UDBDPlayerData::Server_LoadoutSpawned_Validate()
 // starts at line 113
 UDBDPlayerData* UDBDPlayerData::GetPlayerData(APawn* playerPawn)
 {
-    // Check if the provided pawn is valid
-    if (playerPawn == nullptr)
-    {
-        return nullptr;
-    }
-
     // Attempt to cast the pawn to ADBDPlayer
     ADBDPlayer* dbdPlayer = Cast<ADBDPlayer>(playerPawn);
+
+    // Attempt to cast the pawn to ADBDObserverPlayer
+    ADBDObserverPlayer* observerPlayer = Cast<ADBDObserverPlayer>(playerPawn);
 
     // If the pawn is successfully casted to ADBDPlayer
     if (dbdPlayer != nullptr)
     {
         // Standard Unreal Engine macro to check against nullptr and RF_PendingKill
-        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() != false && dbdPlayer->IsValidImpl())
+        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() == false && IsValid(dbdPlayer) == true && dbdPlayer->IsValidImpl() == true)
         {
             // Return the UDBDPlayerData pointer located at offset 0xD08 within ADBDPlayer
             return dbdPlayer->_playerData;
         }
     }
 
-    // If the pawn is not an ADBDPlayer, attempt to cast it to ADBDObserverPlayer
-    ADBDObserverPlayer* observerPlayer = Cast<ADBDObserverPlayer>(playerPawn);
-
     // If the pawn is successfully casted to ADBDObserverPlayer
-    if (observerPlayer != nullptr && IsValid(observerPlayer) == true && observerPlayer->IsActorBeingDestroyed() == false)
+    if (observerPlayer != nullptr && IsValid(observerPlayer) == true && observerPlayer->IsActorBeingDestroyed() == false && IsValid(observerPlayer) == true)
     {
         // Return the UDBDPlayerData pointer located at offset 0x7A0 within ADBDObserverPlayer
         return observerPlayer->_playerData;

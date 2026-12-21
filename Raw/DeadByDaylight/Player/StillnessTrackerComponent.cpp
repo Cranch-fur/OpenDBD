@@ -12,12 +12,12 @@ UStillnessTrackerComponent::UStillnessTrackerComponent(const FObjectInitializer&
     this->DecaySpeedMultiplier = 2.0f;
 
     // The disassembly performs a bitwise OR operation on the bitfield at offset 0xA0 with 0x800000 (bit 23)
-    // In UActorComponent, bit 23 corresponds to bWantsInitializeComponent
-    this->bWantsInitializeComponent = true;
+    // In UActorComponent, bit 23 corresponds to bWantsBeginPlay
+    this->bWantsBeginPlay = true;
 
     // The disassembly performs bitwise operations on the FActorComponentTickFunction bitfield at offset 0x3C
-    // "and al, 0FBh" clears bit 3 (value 4), which corresponds to bStartWithTickEnabled
-    // "or al, 2" sets bit 2 (value 2), which corresponds to bCanEverTick
+    // "and al, 0FBh" clears bit 2 (value 4), which corresponds to bStartWithTickEnabled
+    // "or al, 2" sets bit 1 (value 2), which corresponds to bCanEverTick
     this->PrimaryComponentTick.bStartWithTickEnabled = false;
     this->PrimaryComponentTick.bCanEverTick = true;
 }
@@ -46,17 +46,12 @@ void UStillnessTrackerComponent::BeginPlay()
         World = this->GetWorld_Uncached();
     }
 
-    ADBDGameState* GameState = nullptr;
-    if (World != nullptr)
-    {
-        // Retrieve the GameState (offset 0x58 in UWorld) and cast it to ADBDGameState
-        GameState = Cast<ADBDGameState>(World->GameState);
-    }
+    ADBDGameState* GameState = Cast<ADBDGameState>(World->GameState);
 
     // The disassembly performs multiple checks: null check, GUObjectArray flags (0x20000000 for Unreachable/PendingKill), 
     // and Actor's bIsPendingKill flag (bit 4 at offset 0x140). 
     // These combined checks represent the standard inline expansion of Unreal Engine's IsValid() global function.
-    if (IsValid(GameState) == true)
+    if (IsValid(GameState) == true && GameState->IsActorBeingDestroyed() == false)
     {
         // The extensive string manipulation (wcsstr) and __Internal_AddDynamic calls 
         // are the standard expansion of Unreal Engine's AddDynamic macro.
@@ -135,12 +130,6 @@ float UStillnessTrackerComponent::GetStillness() const
     {
         // Retrieve the tracked player object from the weak pointer
         ADBDPlayer* TrackedPlayer = this->_trackedPlayer.Get();
-        
-        // Ensure the retrieved player pointer is valid
-        if (TrackedPlayer == nullptr)
-        {
-            return this->_stillness;
-        }
 
         // Retrieve the current interaction from the player
         UInteractionDefinition* CurrentInteraction = TrackedPlayer->GetCurrentInteraction();
@@ -194,11 +183,8 @@ float UStillnessTrackerComponent::GetSpeedStillness() const
     // Calculate the magnitude (length) of the vector using square root
     float VectorMagnitude = FMath::Sqrt(XSquared + YSquared + ZSquared);
 
-    // Calculate the multiplier (1.0 / SpeedThreshold)
-    float ThresholdMultiplier = 1.0f / this->SpeedThreshold;
-
-    // Multiply the magnitude by the threshold multiplier to get the final stillness value
-    float SpeedStillness = VectorMagnitude * ThresholdMultiplier;
+    // Calculate the final stillness value
+    float SpeedStillness = VectorMagnitude / this->SpeedThreshold;
 
     return SpeedStillness;
 }
@@ -226,11 +212,8 @@ float UStillnessTrackerComponent::GetDistanceStillness() const
     // Calculate the magnitude (length) of the accumulated distance vector using square root
     float VectorMagnitude = FMath::Sqrt(XSquared + YSquared + ZSquared);
 
-    // Calculate the multiplier (1.0 / DistanceThreshold)
-    float ThresholdMultiplier = 1.0f / this->DistanceThreshold;
-
-    // Multiply the magnitude by the threshold multiplier to get the final distance stillness value
-    float DistanceStillness = VectorMagnitude * ThresholdMultiplier;
+    // Calculate the final distance stillness value
+    float DistanceStillness = VectorMagnitude / this->DistanceThreshold;
 
     return DistanceStillness;
 }
@@ -253,12 +236,6 @@ void UStillnessTrackerComponent::UpdateStillness(float DeltaTime)
     {
         // Get the tracked player from the weak pointer
         ADBDPlayer* TrackedPlayer = this->_trackedPlayer.Get();
-        
-        // Ensure the tracked player pointer is valid
-        if (TrackedPlayer == nullptr)
-        {
-            return;
-        }
 
         // The disassembly calls a virtual function twice (at offset 0x258) to get a FVector.
         // It's likely this is getting Velocity for both speed and distance calculation.

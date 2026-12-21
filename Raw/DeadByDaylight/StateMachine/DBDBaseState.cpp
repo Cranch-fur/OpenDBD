@@ -1,3 +1,8 @@
+// starts at line 16
+DBDBaseState::DBDBaseState(const FString& name, UStateMachine* stateMachine)
+    : BaseState(name, stateMachine)
+{ }
+
 // starts at line 19
 UWorld* DBDBaseState::GetWorld() const
 {
@@ -10,7 +15,7 @@ UWorld* DBDBaseState::GetWorld() const
     AActor* stateMachineOwner = this->_stateMachine->GetOwner();
 
     // Check if the Owner object is valid
-    if (IsValid(stateMachineOwner) == true && stateMachineOwner->IsActorBeingDestroyed() == false)
+    if (IsValid(stateMachineOwner) == true && stateMachineOwner->IsActorBeingDestroyed() == false && IsValid(stateMachineOwner) == true)
     {
         return stateMachineOwner->GetWorld();
     }
@@ -72,13 +77,13 @@ bool DBDBaseState::HasAuthority() const
     // Check if the weak pointer to the state machine is valid
     if (this->_stateMachine.IsValid() == false)
     {
-        return nullptr;
+        return false;
     }
 
     AActor* stateMachineOwner = this->_stateMachine->GetOwner();
 
     // Check if the Owner object is valid
-    if (IsValid(stateMachineOwner) == true && stateMachineOwner->IsActorBeingDestroyed() == false)
+    if (IsValid(stateMachineOwner) == true && stateMachineOwner->IsActorBeingDestroyed() == false && IsValid(stateMachineOwner) == true)
     {
         if (stateMachineOwner->Role == ROLE_Authority)
         {
@@ -117,7 +122,7 @@ ASlasherPlayer* DBDBaseState::GetKiller() const
     ADBDGameState* gameState = this->GetGameState();
 
     // Check if the GameState is valid and not marked for destruction
-    if (IsValid(gameState) == false)
+    if (IsValid(gameState) == false || gameState->IsActorBeingDestroyed() == true || IsValid(gameState) == false)
     {
         return nullptr;
     }

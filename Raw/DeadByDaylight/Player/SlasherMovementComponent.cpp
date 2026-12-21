@@ -25,7 +25,7 @@ float USlasherMovementComponent::GetMaxAcceleration() const
         if (slasherPlayer != nullptr)
         {
             // Verify if the slasher player object is valid using the standard Unreal Engine macro
-            if (IsValid(slasherPlayer) == true && slasherPlayer->IsValidImpl() == true)
+            if (IsValid(slasherPlayer) == true && slasherPlayer->IsActorBeingDestroyed() == false && slasherPlayer->IsValidImpl() == true)
             {
                 // Check a specific boolean state on the slasher player (offset 0x7E2)
                 if (slasherPlayer->IsAttacking == true)
@@ -57,7 +57,7 @@ float USlasherMovementComponent::GetMaxSpeed() const
         if (slasherPlayer != nullptr)
         {
             // Verify if the slasher player object is valid using the standard Unreal Engine macro
-            if (IsValid(slasherPlayer) == true && slasherPlayer->IsValidImpl() == true)
+            if (IsValid(slasherPlayer) == true && slasherPlayer->IsActorBeingDestroyed() == false && slasherPlayer->IsValidImpl() == true)
             {
                 // Check if the slasher player is currently carrying a camper
                 if (slasherPlayer->IsCarrying() == true)
@@ -102,21 +102,18 @@ float USlasherMovementComponent::GetMaxSpeed() const
 
                 // Retrieve the PerkManager and apply multiplicative modifier (Type = 0x17, Source = 4)
                 UPerkManager* perkManager = slasherPlayer->GetPerkManager();
-                if (perkManager != nullptr)
-                {
-                    float multiplicativeModifier = perkManager->GetMultiplicativeModifierValueWithCompoundNegative(EGameplayModifierType::VE_IncreaseAllMovementSpeed, EGameplayModifierSource::VE_All);
-                    maxSpeed = maxSpeed * multiplicativeModifier;
-                    
-                    // Apply additive perk modifier (Type = 0xA5, Source = 4)
-                    float additiveModifier1 = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyMovementSpeedAdditive, EGameplayModifierSource::VE_All);
-                    maxSpeed = maxSpeed + additiveModifier1;
+                float multiplicativeModifier = perkManager->GetMultiplicativeModifierValueWithCompoundNegative(EGameplayModifierType::VE_IncreaseAllMovementSpeed, EGameplayModifierSource::VE_All);
+                maxSpeed = maxSpeed * multiplicativeModifier;
 
-                    // Apply another additive perk modifier (Type = 0xA6, Source = 4) if conditions are met
-                    if (slasherPlayer->IsAttacking == false && slasherPlayer->IsInStalkMode() == false && slasherPlayer->IsCloaked() == false)
-                    {
-                        float additiveModifier2 = perkManager->GetPerkModifier(EGameplayModifierType::VE_RageModifyMovementSpeedAdditive, EGameplayModifierSource::VE_All);
-                        maxSpeed = maxSpeed + additiveModifier2;
-                    }
+                // Apply additive perk modifier (Type = 0xA5, Source = 4)
+                float additiveModifier1 = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyMovementSpeedAdditive, EGameplayModifierSource::VE_All);
+                maxSpeed = maxSpeed + additiveModifier1;
+
+                // Apply another additive perk modifier (Type = 0xA6, Source = 4) if conditions are met
+                if (slasherPlayer->IsAttacking == false && slasherPlayer->IsInStalkMode() == false && slasherPlayer->IsCloaked() == false)
+                {
+                    float additiveModifier2 = perkManager->GetPerkModifier(EGameplayModifierType::VE_RageModifyMovementSpeedAdditive, EGameplayModifierSource::VE_All);
+                    maxSpeed = maxSpeed + additiveModifier2;
                 }
             }
         }
@@ -136,7 +133,7 @@ float USlasherMovementComponent::GetMaxSpeed() const
     // Apply movement modifier actor multiplier if present
     if (this->_movementModifierActor != nullptr)
     {
-        if (IsValid(this->_movementModifierActor) == true)
+        if (IsValid(this->_movementModifierActor) == true && this->_movementModifierActor->IsActorBeingDestroyed() == false)
         {
             maxSpeed = maxSpeed * this->_movementModifierActor->MaxSpeedMultiplier;
         }

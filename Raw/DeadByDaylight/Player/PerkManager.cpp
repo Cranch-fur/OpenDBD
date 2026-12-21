@@ -15,26 +15,10 @@ float UPerkManager::GetPerkModifier(EGameplayModifierType modifierType, EGamepla
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(modifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(modifierType) == true)
-            {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Add the value of the modifier to the total calculation
-                    totalModifierValue = totalModifierValue + currentModifier->GetModifierValue(modifierType);
-                }
-            }
+            totalModifierValue = totalModifierValue + currentModifier->GetModifierValue(modifierType);
         }
     }
 
@@ -83,36 +67,21 @@ float UPerkManager::GetMultiplicativeModifierValueWithCompoundNegative(EGameplay
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(ModifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
+            // Retrieve the actual numerical value of the modifier
+            float modifierValue = currentModifier->GetModifierValue(ModifierType);
 
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(ModifierType) == true)
+            // If the modifier is negative, apply it as a compound multiplicative penalty
+            if (modifierValue < 0.0f)
             {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Retrieve the actual numerical value of the modifier
-                    float modifierValue = currentModifier->GetModifierValue(ModifierType);
-
-                    // If the modifier is negative, apply it as a compound multiplicative penalty
-                    if (modifierValue < 0.0f)
-                    {
-                        compoundNegativeModifier = compoundNegativeModifier * (modifierValue + 1.0f);
-                    }
-                    else
-                    {
-                        // If the modifier is positive, add it to the total additive pool
-                        additiveModifier = additiveModifier + modifierValue;
-                    }
-                }
+                compoundNegativeModifier = compoundNegativeModifier * (modifierValue + 1.0f);
+            }
+            else
+            {
+                // If the modifier is positive, add it to the total additive pool
+                additiveModifier = additiveModifier + modifierValue;
             }
         }
     }
@@ -150,31 +119,16 @@ float UPerkManager::GetPerkModifierMaxValue(EGameplayModifierType modifierType) 
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(modifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
+            // Retrieve the actual numerical value of the modifier
+            float currentModifierValue = currentModifier->GetModifierValue(modifierType);
 
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(modifierType) == true)
+            // If the retrieved value is strictly greater than our current maximum, update the maximum
+            if (maxModifierValue < currentModifierValue)
             {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Retrieve the actual numerical value of the modifier
-                    float currentModifierValue = currentModifier->GetModifierValue(modifierType);
-
-                    // If the retrieved value is strictly greater than our current maximum, update the maximum
-                    if (maxModifierValue < currentModifierValue)
-                    {
-                        maxModifierValue = currentModifierValue;
-                    }
-                }
+                maxModifierValue = currentModifierValue;
             }
         }
     }
@@ -208,31 +162,16 @@ float UPerkManager::GetPerkModifierMinValue(EGameplayModifierType modifierType, 
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(modifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
+            // Retrieve the actual numerical value of the modifier
+            float currentModifierValue = currentModifier->GetModifierValue(modifierType);
 
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(modifierType) == true)
+            // If the current minimum value is strictly greater than the retrieved value, update the minimum
+            if (minModifierValue > currentModifierValue)
             {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Retrieve the actual numerical value of the modifier
-                    float currentModifierValue = currentModifier->GetModifierValue(modifierType);
-
-                    // If the current minimum value is strictly greater than the retrieved value, update the minimum
-                    if (minModifierValue > currentModifierValue)
-                    {
-                        minModifierValue = currentModifierValue;
-                    }
-                }
+                minModifierValue = currentModifierValue;
             }
         }
     }
@@ -266,31 +205,13 @@ bool UPerkManager::HasPerkFlag(EGameplayModifierFlag perkFlag, EGameplayModifier
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, has the requested flag, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasFlag(perkFlag) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific flag
-            if (currentModifier->HasFlag(perkFlag) == true)
-            {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // The flag is found and applicable, mark it and stop searching
-                    bHasFlag = true;
-                    break;
-                }
-            }
+            bHasFlag = true;
+            break;
         }
     }
-
-    // Define hardcoded constants based on the decompiled flag IDs
-    EGameplayModifierFlag disruptAuraReadingFlag = static_cast<EGameplayModifierFlag>(0x2C);
 
     // Determine if the current flag falls under the aura reading category
     bool bIsAuraReadingFlag = false;
@@ -348,23 +269,19 @@ void UPerkManager::GetItemAddons(TArray<UGameplayModifierContainer*>& itemAddons
     // Retrieve the owner of this component
     AActor* owner = this->GetOwner();
 
-    // Verify the owner pointer is valid and not pending kill
-    if (IsValid(owner) == true)
+    // Verify the owner is valid and not being destroyed
+    if (IsValid(owner) == true && owner->IsActorBeingDestroyed() == false)
     {
-        // Check if the owner implements the required interface
-        if (owner->Implements(UPerkOwnerInterface::StaticClass()) == true)
+        if (IsValid(owner) == true)
         {
             // Cast the owner to the interface to call its specific methods
             IPerkOwnerInterface* perkOwnerInterface = Cast<IPerkOwnerInterface>(owner);
-            
+
             if (perkOwnerInterface != nullptr)
             {
                 // Call the interface method (offset 0x28 in vtable based on assembly) to get the item addons
                 // The interface method returns a TArray by value, which is then appended to the output array
-                TArray<UGameplayModifierContainer*> retrievedAddons = perkOwnerInterface->GetItemAddons();
-                
-                // Append the retrieved addons to the provided reference array
-                itemAddons.Append(retrievedAddons);
+                itemAddons.Append(perkOwnerInterface->GetItemAddons());
             }
         }
     }
@@ -376,11 +293,10 @@ void UPerkManager::GetAllEffects(TArray<UGameplayModifierContainer*>& combinedEf
     // Retrieve the owner of this component
     AActor* owner = this->GetOwner();
 
-    // Ensure the owner pointer is valid and not pending kill
-    if (IsValid(owner) == true)
+    // Ensure the owner is valid and not being destroyed
+    if (IsValid(owner) == true && owner->IsActorBeingDestroyed() == false)
     {
-        // Check if the owner implements the required interface
-        if (owner->Implements(UPerkOwnerInterface::StaticClass()) == true)
+        if (IsValid(owner) == true)
         {
             // Cast the owner to the interface to call its specific methods
             IPerkOwnerInterface* perkOwnerInterface = Cast<IPerkOwnerInterface>(owner);
@@ -417,8 +333,7 @@ void UPerkManager::GetAllEffects(TArray<UGameplayModifierContainer*>& combinedEf
                 {
                     // Retrieve Item Modifiers and append them to the combined list
                     // Note: The decompiler shows offset 48LL (0x30) for this method
-                    TArray<UGameplayModifierContainer*> itemModifiers = perkOwnerInterface->GetItemModifiers();
-                    combinedEffects.Append(itemModifiers);
+                    combinedEffects.Append(perkOwnerInterface->GetItemModifiers());
                 }
 
                 // Check if the filter includes Item Addons
@@ -428,8 +343,7 @@ void UPerkManager::GetAllEffects(TArray<UGameplayModifierContainer*>& combinedEf
                 {
                     // Retrieve Item Addons and append them to the combined list
                     // Note: The decompiler shows offset 40LL (0x28) for this method
-                    TArray<UGameplayModifierContainer*> itemAddons = perkOwnerInterface->GetItemAddons();
-                    combinedEffects.Append(itemAddons);
+                    combinedEffects.Append(perkOwnerInterface->GetItemAddons());
                 }
             }
         }
@@ -450,23 +364,10 @@ bool UPerkManager::HasAnyAddonWithTag(FName tag) const
     {
         UGameplayModifierContainer* currentAddon = addons[i];
 
-        // Ensure the pointer to the addon is valid before accessing it
-        if (currentAddon == nullptr)
+        // If the addon is valid and possesses the specified tag, return true
+        if (IsValid(currentAddon) == true && currentAddon->ComponentHasTag(tag) == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentAddon) == true)
-        {
-            // Check if the current addon component possesses the specified tag
-            // ComponentHasTag is a standard UActorComponent method
-            if (currentAddon->ComponentHasTag(tag) == true)
-            {
-                // If any addon has the matching tag, immediately return true
-                return true;
-            }
+            return true;
         }
     }
 
@@ -487,19 +388,10 @@ bool UPerkManager::HasAnyEffectWithID(FName id) const
     // Iterate through the array of retrieved effects
     for (int32 i = 0; i < allEffects.Num(); i = i + 1)
     {
-        UGameplayModifierContainer* currentEffect = allEffects[i];
-
-        // Ensure the pointer to the effect is valid before accessing it
-        if (currentEffect == nullptr)
-        {
-            continue;
-        }
-
         // Check if the effect's ID matches the requested ID
         // The ID is located at offset 0xF0 in the UGameplayModifierContainer structure based on the assembly
-        if (currentEffect->ID == id)
+        if (allEffects[i]->ID == id)
         {
-            // If an effect with a matching ID is found, immediately return true
             return true;
         }
     }
@@ -520,18 +412,33 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
         return false;
     }
 
+    if (world->IsPendingKill() == true)
+    {
+        return false;
+    }
+
     // Retrieve the UDBDGameInstance from the world
-    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(world->GetGameInstance());
+    UGameInstance* owningGameInstance = this->GetWorld()->OwningGameInstance;
+
+    if (owningGameInstance == nullptr)
+    {
+        return false;
+    }
+
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(owningGameInstance);
 
     if (gameInstance == nullptr)
     {
         return false;
     }
 
-    // Retrieve the owner of this component
-    AActor* owner = this->GetOwner();
+    if (gameInstance->IsPendingKill() == true)
+    {
+        return false;
+    }
 
-    // Cast the owner to ADBDPlayer
+    // Retrieve the owner of this component and cast it to ADBDPlayer
+    AActor* owner = this->GetOwner();
     ADBDPlayer* player = Cast<ADBDPlayer>(owner);
 
     if (player == nullptr)
@@ -539,9 +446,17 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
         return false;
     }
 
-    // Ensure the player is locally controlled (simulated by checking if it's the view target in some contexts)
-    // The decompiled code calls a virtual function `BecomeViewTarget` which implies checking local ownership or view
-    if (player->IsLocallyControlled() == false)
+    if (player->IsPendingKill() == true || player->IsActorBeingDestroyed() == true)
+    {
+        return false;
+    }
+
+    if (player->IsPendingKill() == true)
+    {
+        return false;
+    }
+
+    if (player->IsValidImpl() == false)
     {
         return false;
     }
@@ -550,6 +465,16 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
     ADBDPlayerState* playerState = Cast<ADBDPlayerState>(player->PlayerState);
 
     if (playerState == nullptr)
+    {
+        return false;
+    }
+
+    if (playerState->IsPendingKill() == true || playerState->IsActorBeingDestroyed() == true)
+    {
+        return false;
+    }
+
+    if (playerState->IsPendingKill() == true)
     {
         return false;
     }
@@ -582,9 +507,6 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
     int32 matchingCharacterPerksCount = 0;
     int32 equippedValidPerksCount = 0;
 
-    // Retrieve the current character ID being played
-    int32 currentCharacterID = playerState->GetCurrentCharacterID();
-
     // Iterate through the equipped perks
     for (int32 i = 0; i < characterPerks.Num(); i = i + 1)
     {
@@ -605,7 +527,7 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
         if (perkData != nullptr)
         {
             // Check if the perk's associated character ID matches the currently played character ID
-            if (perkData->AssociatedPlayerIndex == currentCharacterID)
+            if (perkData->AssociatedPlayerIndex == playerState->GetCurrentCharacterID())
             {
                 matchingCharacterPerksCount++;
             }
@@ -614,12 +536,12 @@ bool UPerkManager::HasAllCharacterPerksEquipped() const
 
     // Verify if exactly 3 unique character perks are equipped and they match the current character
     // A character's unique teachable loadout consists of exactly 3 perks
-    if (matchingCharacterPerksCount == 3 && equippedValidPerksCount == 3)
+    if (characterPerks.Num() == 0 || matchingCharacterPerksCount != 3 || equippedValidPerksCount != 3)
     {
-        return true;
+        return false;
     }
 
-    return false;
+    return true;
 }
 
 // starts at line 378
@@ -636,26 +558,10 @@ bool UPerkManager::HasPerkModifierOfType(EGameplayModifierType ModifierType) con
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(ModifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(ModifierType) == true)
-            {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // The modifier type is found and applicable, immediately return true
-                    return true;
-                }
-            }
+            return true;
         }
     }
 
@@ -701,25 +607,11 @@ float UPerkManager::ApplyMetaModifiers(EGameplayModifierType modifierType, float
         {
             UGameplayModifierContainer* currentEffect = combinedEffects[i];
 
-            // Ensure the pointer to the effect is valid before accessing it
-            if (currentEffect == nullptr)
+            // Check if the effect is valid, has the disrupt aura reading flag, and is applicable
+            if (IsValid(currentEffect) == true && currentEffect->HasFlag(EGameplayModifierFlag::VE_DisruptAuraReading) == true && currentEffect->m_bIsApplicable == true)
             {
-                continue;
-            }
-
-            // Verify that the UObject is valid and not pending kill
-            if (IsValid(currentEffect) == true)
-            {
-                // Check if the effect has the flag to disrupt aura reading (ID 0x2C)
-                if (currentEffect->HasFlag(EGameplayModifierFlag::VE_DisruptAuraReading) == true)
-                {
-                    // Check if the disruptive effect is currently active and applicable
-                    if (currentEffect->m_bIsApplicable == true)
-                    {
-                        bIsAuraReadingDisrupted = true;
-                        break;
-                    }
-                }
+                bIsAuraReadingDisrupted = true;
+                break;
             }
         }
 
@@ -752,15 +644,14 @@ UPerk* UPerkManager::GetPerk(FName id) const
     // Initialize an array to hold the retrieved perks
     TArray<UPerk*> perks;
 
-    // Verify the owner pointer is valid and not pending kill
-    if (IsValid(owner) == true)
+    // Verify the owner is valid and not being destroyed
+    if (IsValid(owner) == true && owner->IsActorBeingDestroyed() == false)
     {
-        // Check if the owner implements the required interface
-        if (owner->Implements(UPerkOwnerInterface::StaticClass()) == true)
+        if (IsValid(owner) == true)
         {
             // Cast the owner to the interface to call its specific methods
             IPerkOwnerInterface* perkOwnerInterface = Cast<IPerkOwnerInterface>(owner);
-            
+
             if (perkOwnerInterface != nullptr)
             {
                 // Call the interface method (offset 0x10 in vtable based on assembly) to get the active perks
@@ -777,12 +668,6 @@ UPerk* UPerkManager::GetPerk(FName id) const
     for (int32 i = 0; i < perks.Num(); i = i + 1)
     {
         UPerk* currentPerk = perks[i];
-
-        // Ensure the pointer to the perk is valid before accessing it
-        if (currentPerk == nullptr)
-        {
-            continue;
-        }
 
         // Check if the perk's ID matches the requested ID
         // The ID is located at offset 0xF0 based on the assembly comparison
@@ -807,15 +692,14 @@ UStatusEffect* UPerkManager::GetStatusEffect(FName id) const
     // Initialize an array to hold the retrieved status effects
     TArray<UStatusEffect*> statusEffects;
 
-    // Verify the owner pointer is valid and not pending kill
-    if (IsValid(owner) == true)
+    // Verify the owner is valid and not being destroyed
+    if (IsValid(owner) == true && owner->IsActorBeingDestroyed() == false)
     {
-        // Check if the owner implements the required interface
-        if (owner->Implements(UPerkOwnerInterface::StaticClass()) == true)
+        if (IsValid(owner) == true)
         {
             // Cast the owner to the interface to call its specific methods
             IPerkOwnerInterface* perkOwnerInterface = Cast<IPerkOwnerInterface>(owner);
-            
+
             if (perkOwnerInterface != nullptr)
             {
                 // Call the interface method (offset 0x20 in vtable based on assembly) to get the active status effects
@@ -832,12 +716,6 @@ UStatusEffect* UPerkManager::GetStatusEffect(FName id) const
     for (int32 i = 0; i < statusEffects.Num(); i = i + 1)
     {
         UStatusEffect* currentEffect = statusEffects[i];
-
-        // Ensure the pointer to the effect is valid before accessing it
-        if (currentEffect == nullptr)
-        {
-            continue;
-        }
 
         // Check if the effect's ID matches the requested ID
         // The ID is located at offset 0xF0 based on the assembly comparison
@@ -872,27 +750,11 @@ UGameplayModifierContainer* UPerkManager::GetSourceWithModifier(EGameplayModifie
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, supports the requested type, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasModifierOfType(ModifierType) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific modifier type
-            if (currentModifier->HasModifierOfType(ModifierType) == true)
-            {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Set the return pointer to the matching modifier container and break the loop
-                    foundSource = currentModifier;
-                    break;
-                }
-            }
+            foundSource = currentModifier;
+            break;
         }
     }
 
@@ -918,27 +780,11 @@ UGameplayModifierContainer* UPerkManager::GetSourceWithFlag(EGameplayModifierFla
     {
         UGameplayModifierContainer* currentModifier = modifiers[i];
 
-        // Ensure the pointer to the modifier is valid before accessing it
-        if (currentModifier == nullptr)
+        // Check that the modifier is valid, has the requested flag, and is applicable
+        if (IsValid(currentModifier) == true && currentModifier->HasFlag(PerkFlag) == true && currentModifier->m_bIsApplicable == true)
         {
-            continue;
-        }
-
-        // Verify that the UObject is valid and not pending kill
-        // This replaces the standard inline GUObjectArray check from the decompiled code
-        if (IsValid(currentModifier) == true)
-        {
-            // Check if the current container holds the specific gameplay flag
-            if (currentModifier->HasFlag(PerkFlag) == true)
-            {
-                // Check if the modifier is currently active and applicable
-                if (currentModifier->m_bIsApplicable == true)
-                {
-                    // Set the return pointer to the matching modifier container and break the loop
-                    foundSource = currentModifier;
-                    break;
-                }
-            }
+            foundSource = currentModifier;
+            break;
         }
     }
 

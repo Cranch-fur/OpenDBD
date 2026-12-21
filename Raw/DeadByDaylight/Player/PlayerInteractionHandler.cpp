@@ -150,16 +150,47 @@ void UPlayerInteractionHandler::CleanInteractionArray(AActor* DestroyedActor)
     // Print the debug information for interactions in the zone before the modification
     this->DebugPrintInteractionsInZone(false);
     
-    // Remove all interactions related to the destroyed actor using a lambda predicate.
-    // The underlying assembly captures the DestroyedActor to compare against the array elements.
-    this->InteractionsInZone.RemoveAll([DestroyedActor](UInteractionDefinition* interaction)
+    // Remove all interactions whose interactor/interactable is invalid, pending kill or being destroyed.
+    // The predicate does not capture DestroyedActor; it validates each interaction's interactable chain.
+    this->InteractionsInZone.RemoveAll([](UInteractionDefinition* interaction)
     {
-        // We do not have the exact lambda assembly, but this represents the logical implementation
-        if (interaction != nullptr)
+        if (interaction == nullptr)
         {
-            // Assuming the interaction's outer or owner is the actor that was destroyed
-            return interaction->GetOuter() == DestroyedActor;
+            return true;
         }
+
+        if (interaction->IsPendingKill() == true)
+        {
+            return true;
+        }
+
+        UInteractor* interactor = interaction->GetInteractor();
+        if (interactor == nullptr)
+        {
+            return true;
+        }
+
+        if (interactor->IsPendingKill() == true)
+        {
+            return true;
+        }
+
+        AInteractable* interactable = interactor->GetInteractable();
+        if (interactable == nullptr)
+        {
+            return true;
+        }
+
+        if (interactable->IsPendingKill() == true || interactable->IsActorBeingDestroyed() == true)
+        {
+            return true;
+        }
+
+        if (interactable->IsPendingKill() == true)
+        {
+            return true;
+        }
+
         return false;
     });
     
@@ -174,64 +205,58 @@ void UPlayerInteractionHandler::CleanInteractionArray(AActor* DestroyedActor)
 // starts at line 173
 bool UPlayerInteractionHandler::IsInInteractionPriorityCone(const UInteractionDefinition* interaction)
 {
-    // Ensure the interaction pointer is valid
-    if (interaction != nullptr)
+    // Try to cast the OwnerPrivate to ADBDPlayer.
+    // The pseudo-code does a manual class tree check which is the expanded Cast<ADBDPlayer>() macro.
+    ADBDPlayer* playerOwner = Cast<ADBDPlayer>(this->GetOwner());
+
+    // The pseudo code is fetching a WeakObjectPtr stored at offset 0x115C.
+    // In the context of a player character and interaction, this is likely fetching an attached component like a camera.
+    UCameraComponent* cameraComponent = playerOwner->_cachedPlayerCamera.Get();
+
+    // Check if the camera component exists and is not pending kill
+    if (cameraComponent != nullptr && cameraComponent->IsPendingKill() == false)
     {
-        // Try to cast the OwnerPrivate to ADBDPlayer. 
-        // The pseudo-code does a manual class tree check which is the expanded Cast<ADBDPlayer>() macro.
-        ADBDPlayer* playerOwner = Cast<ADBDPlayer>(this->GetOwner());
-        if (playerOwner != nullptr)
+        // The pseudo-code performs matrix/quaternion math to extract the forward vector of the camera.
+        // We simplify this using standard Unreal Engine functions.
+        FVector cameraForward = cameraComponent->GetForwardVector();
+
+        // Get the horizontal (XY) representation of the camera forward vector
+        FVector characterCameraForward = UDBDUtilities::GetXYVector(cameraForward);
+
+        // The pseudo-code manually checks if the length squared is greater than a small threshold (1e-8)
+        // and then performs a fast inverse square root approximation to normalize the vector.
+        if (characterCameraForward.SizeSquared() > SMALL_NUMBER)
         {
-            // The pseudo code is fetching a WeakObjectPtr stored at offset 0x115C. 
-            // In the context of a player character and interaction, this is likely fetching an attached component like a camera.
-            UCameraComponent* cameraComponent = playerOwner->_cachedPlayerCamera.Get();
-            
-            // Check if the camera component exists and is not pending kill
-            if (cameraComponent != nullptr && cameraComponent->IsPendingKill() == false)
-            {
-                // The pseudo-code performs matrix/quaternion math to extract the forward vector of the camera.
-                // We simplify this using standard Unreal Engine functions.
-                FVector cameraForward = cameraComponent->GetForwardVector();
-
-                // Get the horizontal (XY) representation of the camera forward vector
-                FVector characterCameraForward = UDBDUtilities::GetXYVector(cameraForward);
-                
-                // The pseudo-code manually checks if the length squared is greater than a small threshold (0.0000000099999999) 
-                // and then performs a fast inverse square root approximation to normalize the vector.
-                if (characterCameraForward.SizeSquared() > KINDA_SMALL_NUMBER)
-                {
-                    characterCameraForward.Normalize();
-                }
-
-                // Get the world location of the interaction component
-                FVector interactionLocation = interaction->GetComponentLocation();
-                
-                // Get the actor location of the player owner
-                FVector playerLocation = playerOwner->K2_GetActorLocation();
-
-                // Calculate the direction vector from the player to the interaction
-                FVector vectorToTarget = interactionLocation - playerLocation;
-
-                // Get the horizontal (XY) representation of the direction vector
-                FVector normalCharacterToTarget = UDBDUtilities::GetXYVector(vectorToTarget);
-
-                // Normalize the direction vector using the same threshold and approximation logic
-                if (normalCharacterToTarget.SizeSquared() > KINDA_SMALL_NUMBER)
-                {
-                    normalCharacterToTarget.Normalize();
-                }
-
-                // The pseudo code calculates the dot product between the two normalized vectors, 
-                // gets the arccosine to find the angle in radians, and multiplies by 57.295776 (180/PI) to convert to degrees.
-                float dotProduct = FVector::DotProduct(normalCharacterToTarget, characterCameraForward);
-                float angleDegrees = FMath::Acos(dotProduct) * (180.f / PI);
-
-                // Check if the angle is within the priority cone angle defined in the handler
-                return angleDegrees < this->PriorityConeAngle;
-            }
+            characterCameraForward.Normalize();
         }
+
+        // Get the world location of the interaction component
+        FVector interactionLocation = interaction->GetComponentLocation();
+
+        // Get the actor location of the player owner
+        FVector playerLocation = playerOwner->K2_GetActorLocation();
+
+        // Calculate the direction vector from the player to the interaction
+        FVector vectorToTarget = interactionLocation - playerLocation;
+
+        // Get the horizontal (XY) representation of the direction vector
+        FVector normalCharacterToTarget = UDBDUtilities::GetXYVector(vectorToTarget);
+
+        // Normalize the direction vector using the same threshold and approximation logic
+        if (normalCharacterToTarget.SizeSquared() > SMALL_NUMBER)
+        {
+            normalCharacterToTarget.Normalize();
+        }
+
+        // The pseudo code calculates the dot product between the two normalized vectors,
+        // gets the arccosine to find the angle in radians, and multiplies by 57.295776 (180/PI) to convert to degrees.
+        float dotProduct = FVector::DotProduct(normalCharacterToTarget, characterCameraForward);
+        float angleDegrees = FMath::Acos(dotProduct) * (180.f / PI);
+
+        // Check if the angle is within the priority cone angle defined in the handler
+        return angleDegrees < this->PriorityConeAngle;
     }
-    
+
     return false;
 }
 
@@ -288,9 +313,10 @@ void UPlayerInteractionHandler::TickComponent(float DeltaTime, ELevelTick TickTy
             this->_hasInteractionRequestInBuffer = false;
             this->_hasInterruptionRequestInBuffer = false;
 
-            // Apply the interaction request
+            // Apply the interaction request and reset the interruption request
             this->_hasInteractionRequest = previousInteractionRequestBuffer;
-            
+            this->_hasInterruptionRequest = false;
+
             // Handle the interruption request if one was buffered
             if (previousInterruptionRequestBuffer == true)
             {
@@ -325,94 +351,90 @@ void UPlayerInteractionHandler::TickComponent(float DeltaTime, ELevelTick TickTy
 // starts at line 258
 void UPlayerInteractionHandler::AuthorityUpdateInteractionWaiting(float DeltaTime)
 {
-    // Check if the OwningCharacter is valid
-    if (this->OwningCharacter.IsValid() == true)
+    // Early out if the owning character is invalid, we are not the authority, or the timer is already done
+    if (this->OwningCharacter.IsValid() == false ||
+        this->OwningCharacter.Get()->Role != ROLE_Authority ||
+        this->_waitForOtherInteractionEndTimer.IsDone() == true)
     {
-        ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
-
-        // The pseudo-code explicitly checks the LocalRole (ENetRole) of the owning character at offset 0x110 (272).
-        // A value of 3 corresponds to ROLE_Authority.
-        // Update the timer if it is not done
-        if (owningCharacter->GetLocalRole() == ROLE_Authority && this->_waitForOtherInteractionEndTimer.IsDone() == false)
-        {
-            this->_waitForOtherInteractionEndTimer.Update(DeltaTime);
-
-            // Ensure the requested interaction is valid and not pending kill
-            if (this->_requestedInteraction != nullptr && this->_requestedInteraction->IsPendingKill() == false)
-            {
-                // The pseudo code fetches the UInteractor and checks if it is valid and not pending kill.
-                // This mirrors the logic in previous functions where we use GetInteractor().
-                UInteractor* interactor = this->_requestedInteraction->GetInteractor();
-                
-                if (interactor != nullptr && interactor->IsPendingKill() == false)
-                {
-                    // Update player dependencies before checking if the interaction can proceed
-                    this->_requestedInteraction->GetPlayerDependancy(owningCharacter);
-
-                    // The interaction can start if the interactor is free and player dependencies are locked
-                    if (interactor->IsInteracting() == false && this->ArePlayerDependenciesLocked() == true)
-                    {
-                        // Stop the waiting timer
-                        UDBDUtilTimer::Stop(this->_waitForOtherInteractionEndTimer);
-
-                        // Check if the interaction is still possible for the player
-                        bool isPossible = this->_requestedInteraction->IsInteractionPossible(owningCharacter, this->_requestedInteractionType, false);
-                        
-                        if (isPossible == true)
-                        {
-                            // Log the beginning of the interaction
-                            FString beginLog = TEXT("Interactor Released, now Beginning Interaction");
-                            this->InteractionHandlerLogPvt(beginLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 283);
-
-                            // Begin the interaction
-                            this->_requestedInteraction->BeginInteraction(owningCharacter, this->_requestedInteractionType);
-                            
-                            // Broadcast success
-                            this->Multicast_InteractionRequestResult(true);
-                            return;
-                        }
-                        else
-                        {
-                            // Log that the interaction is no longer possible
-                            FString noLongerPossibleLog = TEXT("Interactor Released, but interaction no longer possible");
-                            this->InteractionHandlerLogPvt(noLongerPossibleLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 289);
-                        }
-                    }
-                    else
-                    {
-                        // If the timer is not done, we continue waiting
-                        if (this->_waitForOtherInteractionEndTimer.IsDone() == false)
-                        {
-                            return;
-                        }
-
-                        // The timer finished while we were still waiting
-                        FString timedOutLog = TEXT("Timed out while waiting for interactor to be released for interaction");
-                        this->InteractionHandlerLogPvt(timedOutLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 302);
-                    }
-                }
-            }
-            
-            // If we reach this point, either the timer stopped due to an error, we timed out, or the interaction was no longer possible.
-            // We stop the timer just in case it wasn't already stopped by the success path.
-            UDBDUtilTimer::Stop(this->_waitForOtherInteractionEndTimer);
-            
-            // Broadcast failure
-            this->Multicast_InteractionRequestResult(false);
-            
-            // Clean up dependencies and cancel the reservation on the interactor
-            this->ClearPlayerDependencies();
-            
-            if (this->_requestedInteraction != nullptr)
-            {
-                UInteractor* cancelInteractor = this->_requestedInteraction->GetInteractor();
-                if (cancelInteractor != nullptr)
-                {
-                    cancelInteractor->Authority_CancelReservation(owningCharacter);
-                }
-            }
-        }
+        return;
     }
+
+    this->_waitForOtherInteractionEndTimer.Update(DeltaTime);
+
+    // Ensure the requested interaction is valid and not pending kill
+    UInteractionDefinition* requestedInteraction = this->_requestedInteraction;
+    if (requestedInteraction == nullptr || requestedInteraction->IsPendingKill() == true)
+    {
+        this->_waitForOtherInteractionEndTimer.Stop();
+        this->Multicast_InteractionRequestResult(false);
+        return;
+    }
+
+    // Fetch the UInteractor and verify it is valid and not pending kill
+    UInteractor* interactor = requestedInteraction->GetInteractor();
+    if (interactor == nullptr || interactor->IsPendingKill() == true)
+    {
+        this->_waitForOtherInteractionEndTimer.Stop();
+        this->Multicast_InteractionRequestResult(false);
+        return;
+    }
+
+    ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+
+    // Update player dependencies before checking if the interaction can proceed
+    requestedInteraction->GetPlayerDependancy(owningCharacter);
+
+    bool isInteracting = interactor->IsInteracting();
+    bool dependenciesLocked = false;
+    if (isInteracting == false)
+    {
+        dependenciesLocked = this->ArePlayerDependenciesLocked();
+    }
+
+    // The interaction can start only if the interactor is free and player dependencies are locked
+    if (isInteracting == true || dependenciesLocked == false)
+    {
+        // If the timer is not done, we continue waiting
+        if (this->_waitForOtherInteractionEndTimer.IsDone() == false)
+        {
+            return;
+        }
+
+        // The timer finished while we were still waiting
+        FString timedOutLog = TEXT("Timed out while waiting for interactor to be released for interaction");
+        this->InteractionHandlerLogPvt(timedOutLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 302);
+    }
+    else
+    {
+        // Stop the waiting timer
+        this->_waitForOtherInteractionEndTimer.Stop();
+
+        // Check if the interaction is still possible for the player
+        bool isPossible = requestedInteraction->IsInteractionPossible(owningCharacter, this->_requestedInteractionType, false);
+
+        if (isPossible == true)
+        {
+            // Log the beginning of the interaction
+            FString beginLog = TEXT("Interactor Released, now Beginning Interaction");
+            this->InteractionHandlerLogPvt(beginLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 283);
+
+            // Begin the interaction
+            requestedInteraction->BeginInteraction(owningCharacter, this->_requestedInteractionType);
+
+            // Broadcast success
+            this->Multicast_InteractionRequestResult(true);
+            return;
+        }
+
+        // Log that the interaction is no longer possible
+        FString noLongerPossibleLog = TEXT("Interactor Released, but interaction no longer possible");
+        this->InteractionHandlerLogPvt(noLongerPossibleLog, this->_requestedInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 289);
+    }
+
+    // Broadcast failure, clean up dependencies and cancel the reservation on the interactor
+    this->Multicast_InteractionRequestResult(false);
+    this->ClearPlayerDependencies();
+    requestedInteraction->GetInteractor()->Authority_CancelReservation(owningCharacter);
 }
 
 // starts at line 325
@@ -457,35 +479,16 @@ UInteractionDefinition* UPlayerInteractionHandler::FindFirstAvailableInteraction
 // starts at line 352
 bool UPlayerInteractionHandler::IsSwapPossible(UInteractionDefinition* oldInteraction, UInteractionDefinition* interaction) const
 {
-    // Verify that the old interaction pointer is valid
-    if (oldInteraction != nullptr && oldInteraction->IsPendingKill() == false)
+    // Verify both interactions are valid, the new one can override the old one, and they are different
+    if (oldInteraction != nullptr && oldInteraction->IsPendingKill() == false &&
+        interaction != nullptr && interaction->IsPendingKill() == false &&
+        interaction->CanOverrideInteraction(oldInteraction) == true &&
+        oldInteraction != interaction &&
+        this->OwningCharacter.Get()->_isSwappingInteraction == false)
     {
-        // Verify that the new interaction pointer is valid
-        if (interaction != nullptr && interaction->IsPendingKill() == false)
-        {
-            // Check if the new interaction is allowed to override the old interaction
-            if (interaction->CanOverrideInteraction(oldInteraction) == true)
-            {
-                // Ensure we are not trying to swap an interaction with itself
-                if (oldInteraction != interaction)
-                {
-                    // Retrieve the owning character
-                    ADBDPlayer* owningCharacter = Cast<ADBDPlayer>(this->OwningCharacter.Get());
-                    
-                    // Check if the character is valid
-                    if (owningCharacter != nullptr)
-                    {
-                        // The pseudo-code accesses offset 0x1021.
-                        if (owningCharacter->_isSwappingInteraction == false)
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
+        return true;
     }
-    
+
     return false;
 }
 
@@ -610,9 +613,8 @@ bool UPlayerInteractionHandler::TryFirstAvailableInteractionOfType(EInputInterac
         // Make sure the interaction is not marked for destruction
         if (availableInteraction->IsPendingKill() == false)
         {
-            // The pseudo code fetches the available interaction again, but we can reuse the pointer we already validated.
-            // Attempt the interaction with allowSwap explicitly set to false (0).
-            return this->TryInteraction(availableInteraction, interactionType, requester, false);
+            // Attempt the interaction with allowSwap explicitly set to false (0)
+            return this->TryInteraction(this->GetAvailableInteraction(interactionType), interactionType, requester, false);
         }
     }
 
@@ -626,7 +628,7 @@ void UPlayerInteractionHandler::RefreshFirstAvailableInteractionOfType(EInputInt
     if (this->OwningCharacter.IsValid() == true)
     {
         ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
-        
+
         // Remove the existing cached interaction for this specific type to recalculate it
         // The pseudo-code shows an explicit TSet::Remove call accessing the interactionType as an offset.
         this->_availableInteractions.Remove(owningCharacter->InteractionKeys[interactionType]);
@@ -649,96 +651,104 @@ void UPlayerInteractionHandler::RefreshFirstAvailableInteractionOfType(EInputInt
             // Check if the handler has a specific interactor attached to it.
             if (this->_attachedInteractor.IsValid() == true)
             {
-                UInteractor* attachedInteractor = this->_attachedInteractor.Get();                
-                UInteractionDefinition* foundInteraction = nullptr;
+                UInteractor* attachedInteractor = this->_attachedInteractor.Get();
 
-                // If a filter is already defined (from the swapping logic), use it. 
-                // Otherwise, use a default filter that accepts all interactions.
+                // If there is an ongoing interaction, use the CanOverrideInteraction filter; otherwise accept all.
+                TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)> filterFunc;
                 if (ongoingInteraction != nullptr)
                 {
-                    auto filterFunc = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
-                        [](UInteractionDefinition* interaction, UInteractionDefinition* ongoing) { return interaction->CanOverrideInteraction(ongoing); }
+                    filterFunc = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
+                        [this](UInteractionDefinition* interaction, UInteractionDefinition* ongoing) { return this->CanOverrideInteraction(interaction, ongoing); }
                     );
-                    // Find the first available interaction on the attached interactor
-                    foundInteraction = this->FindFirstAvailableInteractionOfTypeOnInteractor(interactionType, attachedInteractor, true, filterFunc, ongoingInteraction);
                 }
                 else
                 {
-                    auto filterFunc = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
+                    filterFunc = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
                         [](UInteractionDefinition*, UInteractionDefinition*) { return true; }
                     );
-                    // Find the first available interaction on the attached interactor
-                    foundInteraction = this->FindFirstAvailableInteractionOfTypeOnInteractor(interactionType, attachedInteractor, true, filterFunc, ongoingInteraction);
                 }
-                
-                
+
+                // Find the first available interaction on the attached interactor
+                UInteractionDefinition* foundInteraction = this->FindFirstAvailableInteractionOfTypeOnInteractor(interactionType, attachedInteractor, true, filterFunc, ongoingInteraction);
                 if (foundInteraction != nullptr && foundInteraction->IsPendingKill() == false)
                 {
                     // Cache the found interaction
                     this->SetAvailableInteraction(interactionType, foundInteraction);
-                    return;
                 }
             }
             else
             {
                 // If no specific interactor is attached, search through all interactions currently in the zone.
-                
-                // Check if the player is equipping an item.
-                // The pseudo code accesses offset 0x4F (79) and calls IsEquipped.
-                // We simplify this to a direct check on the owning character.
-                bool hasEquippedItem = false;
+
+                // Check if the player has an equipped item.
                 ACollectable* equippedItem = nullptr;
                 if (owningCharacter->Inventory.Num() > 0)
                 {
                     equippedItem = owningCharacter->Inventory[0];
                 }
 
-                if (equippedItem != nullptr && equippedItem->IsEquipped() == true)
-                {
-                    hasEquippedItem = true;
-                }
+                bool hasEquippedItem = (equippedItem != nullptr && equippedItem->IsEquipped() == true);
+                bool skipPriorityConeCheck = (hasEquippedItem == false);
 
-                // Iterate through all interactions in the zone
-                for (int32 i = 0; i < this->InteractionsInZone.Num(); ++i)
+                // Iterate through the zone interactions. When an item is equipped, an interaction outside
+                // the priority cone falls back to searching the item's interactor.
+                for (int32 i = 0; ; ++i)
                 {
-                    UInteractionDefinition* currentZoneInteraction = this->InteractionsInZone[i];
-                    
-                    // Skip if the interaction is pending kill or not in the priority cone
-                    if (currentZoneInteraction != nullptr && currentZoneInteraction->IsPendingKill() == false && this->IsInInteractionPriorityCone(currentZoneInteraction) == true)
+                    int32 arrayNum = this->InteractionsInZone.Num();
+                    if (i >= arrayNum && skipPriorityConeCheck == true)
                     {
-                        // If the player has an equipped item, we need to check the interactions on that item first.
-                        if (hasEquippedItem == true)
+                        break;
+                    }
+
+                    UInteractionDefinition* currentZoneInteraction = (i < arrayNum) ? this->InteractionsInZone[i] : nullptr;
+
+                    if (skipPriorityConeCheck == false)
+                    {
+                        if (currentZoneInteraction == nullptr ||
+                            currentZoneInteraction->IsPendingKill() == true ||
+                            this->IsInInteractionPriorityCone(currentZoneInteraction) == false)
                         {
+                            skipPriorityConeCheck = true;
+
                             UInteractor* itemInteractor = equippedItem->GetItemInteractor();
                             if (itemInteractor != nullptr && itemInteractor->IsPendingKill() == false)
                             {
                                 // Define the filter function for the item interactor
-                                auto filterFunc = ongoingInteraction != nullptr ? 
-                                    TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
-                                        [](UInteractionDefinition* interaction, UInteractionDefinition* ongoing) { return interaction->CanOverrideInteraction(ongoing); }
-                                    ) : 
-                                    TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
+                                TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)> itemFilter;
+                                if (ongoingInteraction != nullptr)
+                                {
+                                    itemFilter = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
+                                        [this](UInteractionDefinition* interaction, UInteractionDefinition* ongoing) { return this->CanOverrideInteraction(interaction, ongoing); }
+                                    );
+                                }
+                                else
+                                {
+                                    itemFilter = TFunction<bool(UInteractionDefinition*, UInteractionDefinition*)>(
                                         [](UInteractionDefinition*, UInteractionDefinition*) { return true; }
                                     );
+                                }
 
                                 // Search on the item's interactor
-                                UInteractionDefinition* foundInteraction = this->FindFirstAvailableInteractionOfTypeOnInteractor(interactionType, itemInteractor, true, filterFunc, ongoingInteraction);
-                                
+                                UInteractionDefinition* foundInteraction = this->FindFirstAvailableInteractionOfTypeOnInteractor(interactionType, itemInteractor, true, itemFilter, ongoingInteraction);
                                 if (foundInteraction != nullptr && foundInteraction->IsPendingKill() == false)
                                 {
                                     // Cache the found interaction
                                     this->SetAvailableInteraction(interactionType, foundInteraction);
-                                    return;
+                                    break;
                                 }
                             }
-                        }
 
-                        // If no item interaction was found, or no item is equipped, evaluate the zone interaction.
-                        // We use the filter to determine if the zone interaction is valid.
+                            continue;
+                        }
+                    }
+
+                    // Evaluate the zone interaction
+                    if (currentZoneInteraction != nullptr && currentZoneInteraction->IsPendingKill() == false)
+                    {
                         bool filterResult = true;
                         if (ongoingInteraction != nullptr)
                         {
-                            filterResult = currentZoneInteraction->CanOverrideInteraction(ongoingInteraction);
+                            filterResult = this->CanOverrideInteraction(currentZoneInteraction, ongoingInteraction);
                         }
 
                         if (filterResult == true)
@@ -748,7 +758,7 @@ void UPlayerInteractionHandler::RefreshFirstAvailableInteractionOfType(EInputInt
                             {
                                 // Cache the found interaction
                                 this->SetAvailableInteraction(interactionType, currentZoneInteraction);
-                                return;
+                                break;
                             }
                         }
                     }
@@ -782,7 +792,7 @@ void UPlayerInteractionHandler::Server_StoreInteraction_Implementation(EInputInt
                 this->InteractionHandlerLogPvt(newLog, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 562);
 
                 // Stop the waiting timer
-                UDBDUtilTimer::Stop(this->_waitForOtherInteractionEndTimer);
+                this->_waitForOtherInteractionEndTimer.Stop();
 
                 // If we had a previously requested interaction that is not pending kill, fail it
                 if (this->_requestedInteraction != nullptr && this->_requestedInteraction->IsPendingKill() == false)
@@ -852,17 +862,11 @@ void UPlayerInteractionHandler::RequestAndBeginInteraction()
 
             // Fetch the world and timer manager. The pseudo code shows standard fallback logic if WorldPrivate is null.
             UWorld* world = this->GetWorld();
-            if (world != nullptr)
-            {
-                FTimerManager& timerManager = world->GetTimerManager();
+            FTimerManager& timerManager = world->GetTimerManager();
 
-                // Clear any existing timer
-                timerManager.ClearTimer(this->_skillCheckTimerHandle);
-
-                // Set the skill check timer to trigger at the defined frequency
-                // The pseudo-code shows the unrolled macro for SetTimer (Delegate binding and InternalSetTimer)
-                timerManager.SetTimer(this->_skillCheckTimerHandle, this, &UPlayerInteractionHandler::OnSkillCheckTimerTrigger, this->kSkillCheckTriggerFrequency, true);
-            }
+            // Set the skill check timer to trigger at the defined frequency
+            // The pseudo-code shows the unrolled macro for SetTimer (Delegate binding and InternalSetTimer)
+            timerManager.SetTimer(this->_skillCheckTimerHandle, this, &UPlayerInteractionHandler::OnSkillCheckTimerTrigger, this->kSkillCheckTriggerFrequency, true);
 
             // Clear the progress-based skill checks array
             this->_progressBasedSkillChecks.Empty();
@@ -916,27 +920,24 @@ UInteractionDefinition* UPlayerInteractionHandler::GetAvailableInteraction(EInpu
     }
 
     // Attempt to get the player from the weak pointer
-    if (this->OwningCharacter.IsValid() == true)
+    ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+
+    // The pseudo code looks up an FName from an array of Names stored on the ADBDPlayer using the interactionType as an index.
+    // It then uses this FName to look up a value in the _availableInteractions TMap.
+    FName interactionName = owningCharacter->InteractionKeys[interactionType];
+
+    // The pseudo code contains the unrolled implementation of Unreal Engine's TMap::Find() logic, complete with hashing and iterating over elements.
+    // The _availableInteractions field is defined in the class structure as a TMap where the key is FName and value is a TWeakObjectPtr to an interaction definition.
+    const TWeakObjectPtr<UInteractionDefinition>* foundWeakPtr = this->_availableInteractions.Find(interactionName);
+
+    // Check if the map returned a valid entry
+    if (foundWeakPtr != nullptr)
     {
-        ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
-
-        // The pseudo code looks up an FName from an array of Names stored on the ADBDPlayer using the interactionType as an index.
-        // It then uses this FName to look up a value in the _availableInteractions TMap.
-        FName interactionName = owningCharacter->InteractionKeys[interactionType];
-
-        // The pseudo code contains the unrolled implementation of Unreal Engine's TMap::Find() logic, complete with hashing and iterating over elements.
-        // The _availableInteractions field is defined in the class structure as a TMap where the key is FName and value is a TWeakObjectPtr to an interaction definition.
-        const TWeakObjectPtr<UInteractionDefinition>* foundWeakPtr = this->_availableInteractions.Find(interactionName);
-
-        // Check if the map returned a valid entry
-        if (foundWeakPtr != nullptr)
+        // Ensure the weak pointer itself is valid
+        if (foundWeakPtr->IsValid() == true)
         {
-            // Ensure the weak pointer itself is valid
-            if (foundWeakPtr->IsValid() == true)
-            {
-                // Return the raw pointer
-                return foundWeakPtr->Get();
-            }
+            // Return the raw pointer
+            return foundWeakPtr->Get();
         }
     }
 
@@ -946,33 +947,28 @@ UInteractionDefinition* UPlayerInteractionHandler::GetAvailableInteraction(EInpu
 // starts at line 665
 bool UPlayerInteractionHandler::ShouldSkipRefreshForAction(EInputInteractionType inputType) const
 {
-    // Validate the OwningCharacter weak pointer before attempting to access it
-    if (this->OwningCharacter.IsValid() == true)
+    // The pseudo code is attempting to access an array of FNames or similar mapping at offset 0x1198.
+    // It uses the inputType as an index into this array.
+    ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+    FName targetActionName = owningCharacter->InteractionKeys[inputType];
+
+    // Check if the mapped name is "None" (which evaluates to 0 or null).
+    // If the target action name is "None" or the input type is 0 (None), we do not skip.
+    if (targetActionName == NAME_None || inputType == EInputInteractionType::VE_None)
     {
-        ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+        return false;
+    }
 
-        // The pseudo code is attempting to access an array of FNames or similar mapping at offset 0x1198.
-        // It uses the inputType as an index into this array. 
-        FName targetActionName = owningCharacter->InteractionKeys[inputType];
+    // Loop through all input types prior to the target inputType
+    for (uint8 i = 0; i < static_cast<uint8>(inputType); ++i)
+    {
+        // Check if any previous input type maps to the exact same action name
+        FName previousActionName = owningCharacter->InteractionKeys[i];
 
-        // Check if the mapped name is "None" (which evaluates to 0 or null).
-        // If the target action name is "None" or the input type is 0 (None), we do not skip.
-        if (targetActionName == NAME_None || inputType == EInputInteractionType::VE_None)
+        if (targetActionName == previousActionName)
         {
-            return false;
-        }
-
-        // Loop through all input types prior to the target inputType
-        for (uint8 i = 0; i < static_cast<uint8>(inputType); ++i)
-        {
-            // Check if any previous input type maps to the exact same action name
-            FName previousActionName = owningCharacter->InteractionKeys[i];
-
-            if (targetActionName == previousActionName)
-            {
-                // If an earlier interaction type maps to the same action, skip refreshing for this later one to avoid redundant processing.
-                return true;
-            }
+            // If an earlier interaction type maps to the same action, skip refreshing for this later one to avoid redundant processing.
+            return true;
         }
     }
 
@@ -1008,61 +1004,35 @@ void UPlayerInteractionHandler::GetAvailableInteractions(TArray<UInteractionDefi
 void UPlayerInteractionHandler::SetAvailableInteraction(EInputInteractionType interactionType, UInteractionDefinition* interaction)
 {
     // The pseudo code is removing an entry from a map using the interactionType to fetch the corresponding FName key from the owning character.
-    // Ensure the owning character is valid before proceeding.
-    if (this->OwningCharacter.IsValid() == true)
-    {
-        ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+    ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
 
-        // Get the specific FName key mapped to this interaction type
-        FName interactionKey = owningCharacter->InteractionKeys[interactionType];
-        
-        // The pseudo code shows TSet::Remove, which is the underlying container implementation for TMap::Remove.
-        this->_availableInteractions.Remove(interactionKey);
-        
-        // Check if the new interaction is valid
-        if (interaction != nullptr && interaction->IsPendingKill() == false)
-        {
-            // The pseudo code shows TSet::Emplace with TPairInitializer, which is the underlying implementation of TMap::Add or TMap::Emplace.
-            // The value is constructed as a TWeakObjectPtr.
-            this->_availableInteractions.Add(interactionKey, interaction);
-        }
+    // Get the specific FName key mapped to this interaction type
+    FName interactionKey = owningCharacter->InteractionKeys[interactionType];
+
+    // The pseudo code shows TSet::Remove, which is the underlying container implementation for TMap::Remove.
+    this->_availableInteractions.Remove(interactionKey);
+
+    // Check if the new interaction is valid
+    if (interaction != nullptr && interaction->IsPendingKill() == false)
+    {
+        // The pseudo code shows TSet::Emplace with TPairInitializer, which is the underlying implementation of TMap::Add or TMap::Emplace.
+        // The value is constructed as a TWeakObjectPtr.
+        this->_availableInteractions.Add(interactionKey, interaction);
     }
 }
 
 // starts at line 706
 bool UPlayerInteractionHandler::IsAvailableInteractionChargeable(EInputInteractionType interactionType)
 {
-    // Retrieve the available interaction for the given interaction type
-    UInteractionDefinition* availableInteraction = this->GetAvailableInteraction(interactionType);
-
-    // The original assembly lacks a null check and performs a direct virtual tail call.
-    // For functional and safe C++ code, we verify the pointer before making the call.
-    if (availableInteraction != nullptr)
-    {
-        // The disassembly performs a direct tail call to the virtual function at vtable offset 0x528.
-        // The pseudo-code identifies this function as IsChargeable.
-        return availableInteraction->IsChargeable();
-    }
-
-    return false;
+    // Direct virtual tail call to vtable offset 0x528 (IsChargeable), without a null check in the binary
+    return this->GetAvailableInteraction(interactionType)->IsChargeable();
 }
 
 // starts at line 712
 float UPlayerInteractionHandler::GetAvailableInteractionChargePercent(EInputInteractionType interactionType)
 {
-    // Retrieve the available interaction for the given interaction type
-    UInteractionDefinition* availableInteraction = this->GetAvailableInteraction(interactionType);
-
-    // The original assembly lacks a null check and performs a direct virtual tail call.
-    // For functional and safe C++ code, we verify the pointer before making the call.
-    if (availableInteraction != nullptr)
-    {
-        // The disassembly performs a direct tail call to the virtual function at vtable offset 0x530.
-        // The pseudo-code identifies this function as GetChargePercent.
-        return availableInteraction->GetChargePercent();
-    }
-
-    return 0.0f;
+    // Direct virtual tail call to vtable offset 0x530 (GetChargePercent), without a null check in the binary
+    return this->GetAvailableInteraction(interactionType)->GetChargePercent();
 }
 
 // starts at line 719
@@ -1081,8 +1051,8 @@ void UPlayerInteractionHandler::Server_RequestInteraction_Implementation()
         {
             if (interactingPlayer->IsPendingKill() == false && interactingPlayer->IsActorBeingDestroyed() == false && owningCharacter->IsValidImpl() == true)
             {
-                // If the verbosity is high enough (LogSM >= 2), log a warning.
-                UE_LOG(LogSM, Warning, TEXT("!!!Server_RequestInteraction FAIL - Character is being interacted on!!!"));
+                // If the verbosity is high enough (LogSM >= Error), log a warning.
+                UE_LOG(LogSM, Error, TEXT("!!!Server_RequestInteraction FAIL - Character is being interacted on!!!"));
                 
                 // Broadcast the failure to clients
                 this->Multicast_InteractionRequestResult(false);
@@ -1097,7 +1067,7 @@ void UPlayerInteractionHandler::Server_RequestInteraction_Implementation()
         // Ensure the requested interaction is valid and not pending kill
         if (this->_requestedInteraction == nullptr || this->_requestedInteraction->IsPendingKill() == true)
         {
-            UE_LOG(LogSM, Warning, TEXT("!!!Server_RequestInteraction FAIL - Invalid Interaction or interactor!!!"));
+            UE_LOG(LogSM, Error, TEXT("!!!Server_RequestInteraction FAIL - Invalid Interaction or interactor!!!"));
             this->Multicast_InteractionRequestResult(false);
             return;
         }
@@ -1106,7 +1076,7 @@ void UPlayerInteractionHandler::Server_RequestInteraction_Implementation()
         UInteractor* interactor = this->_requestedInteraction->GetInteractor();
         if (interactor == nullptr || interactor->IsPendingKill() == true)
         {
-            UE_LOG(LogSM, Warning, TEXT("!!!Server_RequestInteraction FAIL - Invalid Interaction or interactor!!!"));
+            UE_LOG(LogSM, Error, TEXT("!!!Server_RequestInteraction FAIL - Invalid Interaction or interactor!!!"));
             this->Multicast_InteractionRequestResult(false);
             return;
         }
@@ -1148,7 +1118,7 @@ void UPlayerInteractionHandler::Server_RequestInteraction_Implementation()
         if (playerDependency != nullptr)
         {
             // Verify the dependency is valid and not pending kill/destruction
-            if (playerDependency->IsPendingKill() == false && playerDependency->IsActorBeingDestroyed() == false && playerDependency->IsValidLowLevel() == true)
+            if (playerDependency->IsPendingKill() == false && playerDependency->IsActorBeingDestroyed() == false && playerDependency->IsValidImpl() == true)
             {
                 // Try to lock the dependency
                 requestState = this->TryLockDependency(requestState, playerDependency);
@@ -1159,7 +1129,7 @@ void UPlayerInteractionHandler::Server_RequestInteraction_Implementation()
         if (requestState == ERequestState::VE_Success)
         {
             // Stop any waiting timers since we are proceeding
-            UDBDUtilTimer::Stop(this->_waitForOtherInteractionEndTimer);
+            this->_waitForOtherInteractionEndTimer.Stop();
 
             // Begin the interaction on the server
             this->_requestedInteraction->BeginInteraction(owningCharacter, this->_requestedInteractionType);
@@ -1248,15 +1218,8 @@ ERequestState UPlayerInteractionHandler::TryLockDependency(ERequestState state, 
         return ERequestState::VE_Fail;
     }
 
-    // Retrieve the current interaction of the dependent player.
-    // The pseudo-code accesses the interaction handler directly via an offset (0xCF0).
-    UPlayerInteractionHandler* dependencyInteractionHandler = playerDependency->_interactionHandler;
-    UInteractionDefinition* currentInteraction = nullptr;
-
-    if (dependencyInteractionHandler != nullptr)
-    {
-        currentInteraction = dependencyInteractionHandler->_currentInteraction;
-    }
+    // Retrieve the current interaction of the dependent player (offset 0xCF0).
+    UInteractionDefinition* currentInteraction = playerDependency->_interactionHandler->_currentInteraction;
 
     // If the dependent player has no ongoing interaction or it is pending kill, we can add the dependency and proceed
     if (currentInteraction == nullptr || currentInteraction->IsPendingKill() == true)
@@ -1305,62 +1268,60 @@ void UPlayerInteractionHandler::Server_EndInteraction_Implementation(UInteractio
 {
     // The pseudo code checks offset 0x110 (272).
     // A value of 3 corresponds to ROLE_Authority.
-    if (this->OwningCharacter.IsValid() == true)
+    ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
+    if (owningCharacter->Role != ROLE_Authority)
     {
-        ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
-        
-        if (owningCharacter->Role == ROLE_Authority)
+        return;
+    }
+
+    // Verify the interaction is valid and not pending kill
+    if (interaction == nullptr || interaction->IsPendingKill() == true)
+    {
+        FString logMessage = TEXT("EndInteraction Server called on an INVALID interaction. Probably a disconnected character.");
+        this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 898);
+        return;
+    }
+
+    // Clear any locked dependencies since the interaction is ending
+    this->ClearPlayerDependencies();
+
+    // Fetch the interactor from the interaction
+    UInteractor* interactor = interaction->GetInteractor();
+
+    // Verify the interactor is valid and not pending kill
+    if (interactor == nullptr || interactor->IsPendingKill() == true)
+    {
+        FString logMessage = TEXT("Interactor invalid.  UPlayerInteractionHandler::Server_EndInteraction_Implementation.");
+        this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 875);
+        return;
+    }
+
+    // Check if the interactor is currently engaged
+    if (interactor->IsInteracting() == true)
+    {
+        ADBDPlayer* interactingPlayer = interactor->GetInteractingPlayer();
+
+        // The pseudo code calls operator== on the FWeakObjectPtr and the player pointer
+        // to verify if the owning character is the one actually performing the interaction
+        if (owningCharacter == interactingPlayer)
         {
-            // Verify the interaction is valid and not pending kill
-            if (interaction == nullptr || interaction->IsPendingKill() == true)
-            {
-                FString logMessage = TEXT("EndInteraction Server called on an INVALID interaction. Probably a disconnected character.");
-                this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 898);
-                return;
-            }
+            FString logMessage = TEXT("EndInteraction Server called on successful Interaction");
+            this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 883);
 
-            // Clear any locked dependencies since the interaction is ending
-            this->ClearPlayerDependencies();
-
-            // Fetch the interactor from the interaction
-            UInteractor* interactor = interaction->GetInteractor();
-
-            // Verify the interactor is valid and not pending kill
-            if (interactor == nullptr || interactor->IsPendingKill() == true)
-            {
-                FString logMessage = TEXT("Interactor invalid.  UPlayerInteractionHandler::Server_EndInteraction_Implementation.");
-                this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 875);
-                return;
-            }
-
-            // Check if the interactor is currently engaged
-            if (interactor->IsInteracting() == true)
-            {
-                ADBDPlayer* interactingPlayer = interactor->GetInteractingPlayer();
-
-                // The pseudo code calls operator== on the FWeakObjectPtr and the player pointer
-                // to verify if the owning character is the one actually performing the interaction
-                if (owningCharacter == interactingPlayer)
-                {
-                    FString logMessage = TEXT("EndInteraction Server called on successful Interaction");
-                    this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 883);
-
-                    // Abort the interaction
-                    interactor->AbortInteraction(owningCharacter, interaction);
-                    return;
-                }
-                else
-                {
-                    FString logMessage = TEXT("EndInteraction Server called on another player's interactor. Not Aborting.");
-                    this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 888);
-                }
-            }
-            else
-            {
-                FString logMessage = TEXT("EndInteraction Server called on failed interaction. Not Aborting");
-                this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 893);
-            }
+            // Abort the interaction
+            interactor->AbortInteraction(owningCharacter, interaction);
+            return;
         }
+        else
+        {
+            FString logMessage = TEXT("EndInteraction Server called on another player's interactor. Not Aborting.");
+            this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 888);
+        }
+    }
+    else
+    {
+        FString logMessage = TEXT("EndInteraction Server called on failed interaction. Not Aborting");
+        this->InteractionHandlerLogPvt(logMessage, interaction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 893);
     }
 }
 
@@ -1402,7 +1363,7 @@ void UPlayerInteractionHandler::EndInteraction()
         this->InteractionHandlerLogPvt(callLog, this->_currentInteraction, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\PlayerInteractionHandler.cpp", 933);
 
         // Stop the wait timer
-        UDBDUtilTimer::Stop(this->_waitForOtherInteractionEndTimer);
+        this->_waitForOtherInteractionEndTimer.Stop();
 
         bool bIsInteractionValid = true;
 
@@ -1433,7 +1394,7 @@ void UPlayerInteractionHandler::EndInteraction()
         if (bIsInteractionValid == false)
         {
             // Log an error if the interaction chain is invalid
-            UE_LOG(Interaction, Warning, TEXT("Invalid interaction in EndInteraction"));
+            UE_LOG(Interaction, Error, TEXT("Invalid interaction in EndInteraction"));
         }
         else
         {
@@ -1453,11 +1414,8 @@ void UPlayerInteractionHandler::EndInteraction()
 
                 // Clear the skill check timer
                 UWorld* world = this->GetWorld();
-                if (world != nullptr)
-                {
-                    FTimerManager& timerManager = world->GetTimerManager();
-                    timerManager.ClearTimer(this->_skillCheckTimerHandle);
-                }
+                FTimerManager& timerManager = world->GetTimerManager();
+                timerManager.ClearTimer(this->_skillCheckTimerHandle);
             }
         }
 
@@ -1570,7 +1528,7 @@ void UPlayerInteractionHandler::InteractionLogPvt(const FString& label, UInterac
     FString interactableNameStr;
     const TCHAR* interactableName = TEXT("Null");
 
-    if (IsValid(interactable) == true && interactable->IsActorBeingDestroyed() == false) 
+    if (IsValid(interactable) == true && interactable->IsActorBeingDestroyed() == false)
     {
         interactableNameStr = interactable->GetFName().ToString();
         if (interactableNameStr.IsEmpty() == false)
@@ -1636,11 +1594,11 @@ void UPlayerInteractionHandler::InteractionHandlerLogPvt(const FString& label, U
     AInteractable* interactable = nullptr;
 
     // Safely retrieve the interactable object associated with the given interaction
-    if (interaction != nullptr)
+    if (IsValid(interaction) == true)
     {
         UInteractor* interactor = interaction->GetInteractor();
-        
-        if (interactor != nullptr)
+
+        if (IsValid(interactor) == true)
         {
             interactable = interactor->GetInteractable();
         }
@@ -1681,7 +1639,7 @@ void UPlayerInteractionHandler::InteractionHandlerLogPvt(const FString& label, U
     FString interactableNameStr;
     const TCHAR* interactableName = TEXT("Null");
 
-    if (interactable != nullptr && interactable->IsActorBeingDestroyed() == false) 
+    if (IsValid(interactable) == true && interactable->IsActorBeingDestroyed() == false)
     {
         interactableNameStr = interactable->GetFName().ToString();
         if (interactableNameStr.IsEmpty() == false)
@@ -1694,7 +1652,7 @@ void UPlayerInteractionHandler::InteractionHandlerLogPvt(const FString& label, U
     FString interactionNameStr;
     const TCHAR* interactionName = TEXT("Null");
 
-    if (interaction != nullptr)
+    if (IsValid(interaction) == true)
     {
         interactionNameStr = interaction->GetFName().ToString();
         if (interactionNameStr.IsEmpty() == false)
@@ -1779,35 +1737,29 @@ void UPlayerInteractionHandler::InterruptionLog(const FString& label, UInterrupt
 
     // Resolve the name of the owning character (prioritizing PlayerState over object name)
     FString owningCharacterNameStr;
-    const TCHAR* owningCharacterName = TEXT("Null");
-    
-    if (this->OwningCharacter.IsValid() == true)
+    const TCHAR* owningCharacterName = TEXT("");
+
+    ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
+
+    if (IsValid(owningPlayer->PlayerState) == true && owningPlayer->PlayerState->IsActorBeingDestroyed() == false)
     {
-        ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
-        
-        if (owningPlayer->IsActorBeingDestroyed() == false)
-        {
-            if (IsValid(owningPlayer->PlayerState) == true && owningPlayer->PlayerState->IsActorBeingDestroyed() == false)
-            {
-                owningCharacterNameStr = owningPlayer->PlayerState->PlayerName;
-            }
-            else
-            {
-                owningCharacterNameStr = owningPlayer->GetFName().ToString();
-            }
-            
-            if (owningCharacterNameStr.IsEmpty() == false)
-            {
-                owningCharacterName = *owningCharacterNameStr;
-            }
-        }
+        owningCharacterNameStr = owningPlayer->PlayerState->PlayerName;
+    }
+    else
+    {
+        owningCharacterNameStr = owningPlayer->GetFName().ToString();
+    }
+
+    if (owningCharacterNameStr.IsEmpty() == false)
+    {
+        owningCharacterName = *owningCharacterNameStr;
     }
 
     // Resolve the name of the other party (prioritizing PlayerState over object name)
     FString otherPartyNameStr;
     const TCHAR* otherPartyName = TEXT("Null");
     
-    if (IsValid(otherParty) == true && otherParty->IsActorBeingDestroyed() == false)
+    if (IsValid(otherParty) == true && otherParty->IsActorBeingDestroyed() == false && otherParty->IsValidImpl() == true)
     {
         if (IsValid(otherParty->PlayerState) == true && otherParty->PlayerState->IsActorBeingDestroyed() == false)
         {
@@ -1940,11 +1892,11 @@ void UPlayerInteractionHandler::DebugPrintInteractionsInZone(bool printInteracti
         UInteractor* interactor = nullptr;
         AInteractable* interactable = nullptr;
 
-        if (IsValid(interactionDef) == true)
+        if (interactionDef != nullptr)
         {
             interactor = interactionDef->GetInteractor();
-            
-            if (IsValid(interactor) == true)
+
+            if (interactor != nullptr)
             {
                 interactable = interactor->GetInteractable();
             }
@@ -1998,6 +1950,11 @@ void UPlayerInteractionHandler::DebugPrintInteractionsInZone(bool printInteracti
 }
 
 // starts at line 1178
+bool UPlayerInteractionHandler::Server_DebugRequestInteraction_Validate(const FString& interactionName, const FString& interactorName, const FString& interactableName)
+{
+    return true;
+}
+
 void UPlayerInteractionHandler::Server_DebugRequestInteraction_Implementation(const FString& interactionName, const FString& interactorName, const FString& interactableName)
 {
     // Ensure the owning character is valid before proceeding with the debug log
@@ -2008,25 +1965,22 @@ void UPlayerInteractionHandler::Server_DebugRequestInteraction_Implementation(co
 
     // Resolve the debug name of the owning character (prioritizing PlayerState over object name)
     FString owningCharacterNameStr;
-    const TCHAR* owningCharacterName = TEXT("Null");
-    
+    const TCHAR* owningCharacterName = TEXT("");
+
     ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
-    
-    if (owningPlayer->IsActorBeingDestroyed() == false)
+
+    if (IsValid(owningPlayer->PlayerState) == true && owningPlayer->PlayerState->IsActorBeingDestroyed() == false)
     {
-        if (IsValid(owningPlayer->PlayerState) == true && owningPlayer->PlayerState->IsActorBeingDestroyed() == false)
-        {
-            owningCharacterNameStr = owningPlayer->PlayerState->PlayerName;
-        }
-        else
-        {
-            owningCharacterNameStr = owningPlayer->GetFName().ToString();
-        }
-        
-        if (owningCharacterNameStr.IsEmpty() == false)
-        {
-            owningCharacterName = *owningCharacterNameStr;
-        }
+        owningCharacterNameStr = owningPlayer->PlayerState->PlayerName;
+    }
+    else
+    {
+        owningCharacterNameStr = owningPlayer->GetFName().ToString();
+    }
+
+    if (owningCharacterNameStr.IsEmpty() == false)
+    {
+        owningCharacterName = *owningCharacterNameStr;
     }
 
     // Prepare safe C-style string pointers for the incoming arguments
@@ -2112,16 +2066,16 @@ bool UPlayerInteractionHandler::TryInterruption(ADBDPlayer* interruptee)
     UInterruptionDefinition* possibleInterruption = nullptr;
 
     // Validate the interruptee and find a valid interruption definition
-    if (IsValid(interruptee) == true && interruptee->IsActorBeingDestroyed() == false)
+    if (interruptee != nullptr && interruptee->IsPendingKill() == false && interruptee->IsActorBeingDestroyed() == false)
     {
-        if (interruptee->IsValidImpl() == true && interruptee->IsInterruptable == true)
+        if (interruptee->IsPendingKill() == false && interruptee->IsValidImpl() == true && interruptee->IsInterruptable == true)
         {
             possibleInterruption = interruptee->FindPossibleInterruption(owningPlayer);
         }
     }
 
     // If no valid interruption was found or the definition is invalid, log failure and clear server state
-    if (IsValid(possibleInterruption) == false)
+    if (possibleInterruption == nullptr || possibleInterruption->IsPendingKill() == true)
     {
         FString logLabel = FString(TEXT("TryInterruption FAIL"));
         this->InterruptionLog(logLabel, this->_requestedInterruptionDefinition, true, this->_requestedInterruptionOtherParty);
@@ -2157,17 +2111,13 @@ void UPlayerInteractionHandler::RequestAndBeginInterruption_Interruptor()
     this->_currentInterruptionIsInterruptor = this->_requestedInterruptionIsInterruptor;
     this->_interactionInProgress = true;
 
-    // Check if the owning character has authority
-    if (this->OwningCharacter.IsValid() == true)
+    // Check if the owning character is locally controlled
+    ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
+    if (owningPlayer->IsLocallyControlled() == true)
     {
-        ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
-
-        if (owningPlayer->IsLocallyControlled() == true)
-        {
-            // Update the requested state and notify the server
-            this->_requestedInterruptionState = ERequestState::VE_Pending;
-            this->Server_RequestInterruption_Interruptor();
-        }
+        // Update the requested state and notify the server
+        this->_requestedInterruptionState = ERequestState::VE_Pending;
+        this->Server_RequestInterruption_Interruptor();
     }
 }
 
@@ -2223,9 +2173,9 @@ void UPlayerInteractionHandler::Server_RequestInterruption_Interruptor_Implement
     bool isInterruptionValid = false;
 
     // Validate the requested other party and the interruption definition
-    if (this->_requestedInterruptionOtherParty != nullptr && this->_requestedInterruptionOtherParty->IsActorBeingDestroyed() == false)
+    if (this->_requestedInterruptionOtherParty != nullptr && this->_requestedInterruptionOtherParty->IsPendingKill() == false && this->_requestedInterruptionOtherParty->IsActorBeingDestroyed() == false)
     {
-        if (this->_requestedInterruptionOtherParty->IsValidImpl() == true)
+        if (this->_requestedInterruptionOtherParty->IsPendingKill() == false && this->_requestedInterruptionOtherParty->IsValidImpl() == true)
         {
             if (this->_requestedInterruptionDefinition != nullptr && this->_requestedInterruptionDefinition->IsPendingKill() == false)
             {
@@ -2243,15 +2193,9 @@ void UPlayerInteractionHandler::Server_RequestInterruption_Interruptor_Implement
     {
         // Retrieve the owning player
         ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
-        
-        // Accessing _interactionHandler at offset 0xCF0 in ADBDPlayer
-        UPlayerInteractionHandler* interrupteeHandler = this->_requestedInterruptionOtherParty->_interactionHandler;
-        
-        if (interrupteeHandler != nullptr)
-        {
-            // Multicast the interruption request to the interruptee's interaction handler
-            interrupteeHandler->Multicast_RequestInterruption_Interruptee(owningPlayer, this->_requestedInterruptionDefinition);
-        }
+
+        // Multicast the interruption request to the interruptee's interaction handler
+        this->_requestedInterruptionOtherParty->_interactionHandler->Multicast_RequestInterruption_Interruptee(owningPlayer, this->_requestedInterruptionDefinition);
     }
 }
 
@@ -2326,22 +2270,13 @@ bool UPlayerInteractionHandler::GetShouldTriggerSkillCheck()
     }
 
     // Check if a skill check is already active or in failure cooldown
-    if (this->_skillCheck != nullptr)
-    {
-        if (this->_skillCheck->IsActivated() == true || this->_skillCheck->IsInFailureCooldown() == true)
-        {
-            return false;
-        }
-    }
-
-    // Ensure there is a current interaction and it is chargeable
-    if (this->_currentInteraction == nullptr)
+    if (this->_skillCheck->_activated == true || this->_skillCheck->IsInFailureCooldown() == true)
     {
         return false;
     }
 
-    // Checking specific internal flags (offset 0x140) for destruction state
-    if (this->_currentInteraction->IsActorBeingDestroyed() == true || this->_currentInteraction->IsChargeable() == false)
+    // Ensure there is a current interaction and it is chargeable
+    if (this->_currentInteraction == nullptr || this->_currentInteraction->IsPendingKill() == true || this->_currentInteraction->IsChargeable() == false)
     {
         return false;
     }
@@ -2352,12 +2287,15 @@ bool UPlayerInteractionHandler::GetShouldTriggerSkillCheck()
         if (owningPlayer->IsA(ACamperPlayer::StaticClass()) == true)
         {
             // Checking specific internal flags (offset 0x140) for destruction state and IsValidImpl
-            if (owningPlayer->IsActorBeingDestroyed() == false && owningPlayer->IsValidImpl() == true)
+            if (owningPlayer->IsPendingKill() == false && owningPlayer->IsActorBeingDestroyed() == false)
             {
-                ACamperPlayer* camperPlayer = Cast<ACamperPlayer>(owningPlayer);
-                if (camperPlayer != nullptr && camperPlayer->IsBeingPickedUp() == true)
+                if (owningPlayer->IsPendingKill() == false && owningPlayer->IsValidImpl() == true)
                 {
-                    return false;
+                    ACamperPlayer* camperPlayer = static_cast<ACamperPlayer*>(owningPlayer);
+                    if (camperPlayer->IsBeingPickedUp() == true)
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -2439,7 +2377,7 @@ float UPlayerInteractionHandler::GetMultiplicativeSkillCheckProbabilityModifier(
 {
     float probabilityModifier = 1.0f;
 
-    // Retrieve the World safely
+    // Retrieve the World
     UWorld* world = this->WorldPrivate;
     if (world == nullptr)
     {
@@ -2448,60 +2386,45 @@ float UPlayerInteractionHandler::GetMultiplicativeSkillCheckProbabilityModifier(
 
     // Retrieve and validate the GameState
     ADBDGameState* dbdGameState = nullptr;
-    if (world != nullptr && world->GameState != nullptr)
+    if (world->GameState != nullptr && world->GameState->IsA(ADBDGameState::StaticClass()) == true)
     {
-        UClass* dbdGameStateClass = ADBDGameState::StaticClass();
-        if (world->GameState->IsA(dbdGameStateClass) == true)
-        {
-            dbdGameState = Cast<ADBDGameState>(world->GameState);
-        }
-    }
-
-    // Ensure the owning character is valid before proceeding
-    if (this->OwningCharacter.IsValid() == false)
-    {
-        return probabilityModifier;
+        dbdGameState = static_cast<ADBDGameState*>(world->GameState);
     }
 
     ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
 
-    if (owningPlayer == nullptr || owningPlayer->IsActorBeingDestroyed() == true || owningPlayer->IsPendingKill() == true || owningPlayer->IsValidImpl() == false)
+    if (owningPlayer != nullptr && owningPlayer->IsPendingKill() == false && owningPlayer->IsActorBeingDestroyed() == false)
     {
-        return probabilityModifier;
-    }
-
-    // Check Killer modifiers if the GameState is valid
-    if (dbdGameState != nullptr)
-    {
-        // Retrieving the Killer player from GameState at offset 0x5F0
-        ADBDPlayer* killerPlayer = dbdGameState->Slasher;
-
-        if (IsValid(killerPlayer) == true && killerPlayer->IsActorBeingDestroyed() == false && killerPlayer->IsPendingKill() == false)
+        if (owningPlayer->IsPendingKill() == false && owningPlayer->IsValidImpl() == true)
         {
-            if (killerPlayer->IsValidImpl() == true)
+            // Check Killer modifiers if the GameState is valid
+            if (dbdGameState != nullptr)
             {
-                if (owningPlayer->IsInTerrorRadius() == true)
-                {
-                    // Retrieving UPerkManager interface/component from Killer at offset 0x7A8 via virtual call
-                    UPerkManager* killerPerkManager = killerPlayer->GetPerkManager();
+                // Retrieving the Killer player from GameState at offset 0x5F0
+                ADBDPlayer* killerPlayer = dbdGameState->Slasher;
 
-                    if (killerPerkManager != nullptr)
+                if (killerPlayer != nullptr && killerPlayer->IsPendingKill() == false && killerPlayer->IsActorBeingDestroyed() == false)
+                {
+                    if (killerPlayer->IsPendingKill() == false && killerPlayer->IsValidImpl() == true)
                     {
-                        // EGameplayModifierType: 0x1A (26), EGameplayModifierSource: 4
-                        probabilityModifier += killerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityInTerrorRadius, EGameplayModifierSource::VE_All);
+                        if (owningPlayer->IsInTerrorRadius() == true)
+                        {
+                            // Retrieving UPerkManager interface/component from Killer at offset 0x7A8 via virtual call
+                            UPerkManager* killerPerkManager = killerPlayer->GetPerkManager();
+
+                            // EGameplayModifierType: 0x1A (26), EGameplayModifierSource: 4
+                            probabilityModifier += killerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityInTerrorRadius, EGameplayModifierSource::VE_All);
+                        }
                     }
                 }
             }
+
+            // Retrieving UPerkManager interface/component from OwningPlayer at offset 0x7A8 via virtual call
+            UPerkManager* playerPerkManager = owningPlayer->GetPerkManager();
+
+            // EGameplayModifierType: 5, EGameplayModifierSource: 4
+            probabilityModifier += playerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbability, EGameplayModifierSource::VE_All);
         }
-    }
-
-    // Retrieving UPerkManager interface/component from OwningPlayer at offset 0x7A8 via virtual call
-    UPerkManager* playerPerkManager = owningPlayer->GetPerkManager();
-
-    if (playerPerkManager != nullptr)
-    {
-        // EGameplayModifierType: 5, EGameplayModifierSource: 4
-        probabilityModifier += playerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbability, EGameplayModifierSource::VE_All);
     }
 
     return probabilityModifier;
@@ -2512,7 +2435,7 @@ float UPlayerInteractionHandler::GetAdditiveSkillCheckProbabilityModifier() cons
 {
     float probabilityModifier = 0.0f;
 
-    // Retrieve the World safely
+    // Retrieve the World
     UWorld* world = this->WorldPrivate;
     if (world == nullptr)
     {
@@ -2521,60 +2444,45 @@ float UPlayerInteractionHandler::GetAdditiveSkillCheckProbabilityModifier() cons
 
     // Retrieve and validate the GameState
     ADBDGameState* dbdGameState = nullptr;
-    if (world != nullptr && world->GameState != nullptr)
+    if (world->GameState != nullptr && world->GameState->IsA(ADBDGameState::StaticClass()) == true)
     {
-        UClass* dbdGameStateClass = ADBDGameState::StaticClass();
-        if (world->GameState->IsA(dbdGameStateClass) == true)
-        {
-            dbdGameState = Cast<ADBDGameState>(world->GameState);
-        }
-    }
-
-    // Ensure the owning character is valid before proceeding
-    if (this->OwningCharacter.IsValid() == false)
-    {
-        return probabilityModifier;
+        dbdGameState = static_cast<ADBDGameState*>(world->GameState);
     }
 
     ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
 
-    if (owningPlayer == nullptr || owningPlayer->IsActorBeingDestroyed() == true || owningPlayer->IsPendingKill() == true || owningPlayer->IsValidImpl() == false)
+    if (owningPlayer != nullptr && owningPlayer->IsPendingKill() == false && owningPlayer->IsActorBeingDestroyed() == false)
     {
-        return probabilityModifier;
-    }
-
-    // Check Killer modifiers if the GameState is valid
-    if (dbdGameState != nullptr)
-    {
-        // Retrieving the Killer player from GameState at offset 0x5F0
-        ADBDPlayer* killerPlayer = dbdGameState->Slasher;
-
-        if (IsValid(killerPlayer) == true && killerPlayer->IsActorBeingDestroyed() == false && killerPlayer->IsPendingKill() == false)
+        if (owningPlayer->IsPendingKill() == false && owningPlayer->IsValidImpl() == true)
         {
-            if (killerPlayer->IsValidImpl() == true)
+            // Check Killer modifiers if the GameState is valid
+            if (dbdGameState != nullptr)
             {
-                if (owningPlayer->IsInTerrorRadius() == true)
-                {
-                    // Retrieving UPerkManager interface/component from Killer at offset 0x7A8 via virtual cal
-                    UPerkManager* killerPerkManager = killerPlayer->GetPerkManager();
+                // Retrieving the Killer player from GameState at offset 0x5F0
+                ADBDPlayer* killerPlayer = dbdGameState->Slasher;
 
-                    if (killerPerkManager != nullptr)
+                if (killerPlayer != nullptr && killerPlayer->IsPendingKill() == false && killerPlayer->IsActorBeingDestroyed() == false)
+                {
+                    if (killerPlayer->IsPendingKill() == false && killerPlayer->IsValidImpl() == true)
                     {
-                        // EGameplayModifierType: 0x63 (99), EGameplayModifierSource: 4
-                        probabilityModifier += killerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityInTerrorRadiusAdditive, EGameplayModifierSource::VE_All);
+                        if (owningPlayer->IsInTerrorRadius() == true)
+                        {
+                            // Retrieving UPerkManager interface/component from Killer at offset 0x7A8 via virtual call
+                            UPerkManager* killerPerkManager = killerPlayer->GetPerkManager();
+
+                            // EGameplayModifierType: 0x63 (99), EGameplayModifierSource: 4
+                            probabilityModifier += killerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityInTerrorRadiusAdditive, EGameplayModifierSource::VE_All);
+                        }
                     }
                 }
             }
+
+            // Retrieving UPerkManager interface/component from OwningPlayer at offset 0x7A8 via virtual call
+            UPerkManager* playerPerkManager = owningPlayer->GetPerkManager();
+
+            // EGameplayModifierType: 0x62 (98), EGameplayModifierSource: 4
+            probabilityModifier += playerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityAdditive, EGameplayModifierSource::VE_All);
         }
-    }
-
-    // Retrieving UPerkManager interface/component from OwningPlayer at offset 0x7A8 via virtual call
-    UPerkManager* playerPerkManager = owningPlayer->GetPerkManager();
-
-    if (playerPerkManager != nullptr)
-    {
-        // EGameplayModifierType: 0x62 (98), EGameplayModifierSource: 4
-        probabilityModifier += playerPerkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySkillCheckProbabilityAdditive, EGameplayModifierSource::VE_All);
     }
 
     return probabilityModifier;
@@ -2598,17 +2506,14 @@ void UPlayerInteractionHandler::OnComponentDestroyed(bool bDestroyingHierarchy)
     {
         FTimerManager& timerManager = world->GetTimerManager();
         timerManager.ClearTimer(this->_skillCheckTimerHandle);
-        
-        // Invalidate the timer handle
-        this->_skillCheckTimerHandle.Invalidate();
     }
 }
 
 // starts at line 1515
 bool UPlayerInteractionHandler::CanOverrideInteraction(UInteractionDefinition* requestedInteraction, UInteractionDefinition* ongoingInteraction)
 {
-    // Ensure the requested interaction is valid and not pending kill
-    if (IsValid(requestedInteraction) == true && requestedInteraction->IsPendingKill() == false)
+    // Ensure the requested interaction is not null and not pending kill
+    if (requestedInteraction != nullptr && requestedInteraction->IsPendingKill() == false)
     {
         // Delegate the overriding logic to the definition itself
         return requestedInteraction->CanOverrideInteraction(ongoingInteraction);
@@ -2654,37 +2559,33 @@ void UPlayerInteractionHandler::Broadcast_Multicast_ConfirmChargedCompleted_Impl
 // starts at line 1566
 void UPlayerInteractionHandler::Local_BroadcastInteractionPlayerProperties(FInteractionPlayerProperties playerProperties)
 {
-    // Ensure the owning character is valid before broadcasting
-    if (this->OwningCharacter.IsValid() == true)
+    // Only locally controlled players broadcast their interaction properties
+    ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
+    if (owningPlayer->IsLocallyControlled() == false)
     {
-        ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
-        
-        if (owningPlayer->IsLocallyControlled() == true)
-        {
-            // First broadcast the properties using the internal protected/private function
-            this->Broadcast_InteractionPlayerProperties(playerProperties);
-
-            // Then store the updated properties in the local state
-            this->_currentInteractionPlayerProperties = playerProperties;
-        }
+        return;
     }
+
+    // First broadcast the properties using the internal protected/private function
+    this->Broadcast_InteractionPlayerProperties(playerProperties);
+
+    // Then store the updated properties in the local state
+    this->_currentInteractionPlayerProperties = playerProperties;
 }
 
 // starts at line 1575
 void UPlayerInteractionHandler::Broadcast_InteractionPlayerProperties_Implementation(FInteractionPlayerProperties playerProperties)
 {
-    // Check if the owning character is valid and has authority
-    if (this->OwningCharacter.IsValid() == true)
-    {
-        ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
+    ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
 
-        // Assuming ROLE_Authority is 3 based on standard UE4 networking enum
-        if (owningPlayer->Role == ENetRole::ROLE_Authority)
-        {
-            // Multicast the interaction properties to all clients
-            this->Broadcast_InteractionPlayerProperties_Multicast(playerProperties);
-        }
+    // Assuming ROLE_Authority is 3 based on standard UE4 networking enum
+    if (owningPlayer->Role != ENetRole::ROLE_Authority)
+    {
+        return;
     }
+
+    // Multicast the interaction properties to all clients
+    this->Broadcast_InteractionPlayerProperties_Multicast(playerProperties);
 }
 
 // starts at line 1587
@@ -2693,7 +2594,7 @@ void UPlayerInteractionHandler::Broadcast_InteractionPlayerProperties_Multicast_
     // Retrieve the owning character object
     ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
 
-    if (owningPlayer != nullptr && owningPlayer->IsLocallyControlled() == false)
+    if (owningPlayer->IsLocallyControlled() == false)
     {
         // Update the local player properties only for non-authority clients
         this->_currentInteractionPlayerProperties = playerProperties;
@@ -2703,45 +2604,34 @@ void UPlayerInteractionHandler::Broadcast_InteractionPlayerProperties_Multicast_
 // starts at line 1604
 void UPlayerInteractionHandler::FillInInteractionPlayerProperties(UInteractionDefinition* interaction, FInteractionPlayerProperties& playerProperties, ADBDPlayer* requester)
 {
-    // Retrieve the owning character safely
-    ADBDPlayer* owningPlayer = nullptr;
-    if (this->OwningCharacter.IsValid() == true)
+    ADBDPlayer* owningPlayer = this->OwningCharacter.Get();
+
+    // Retrieving _averageVelocity at offset 0x1120
+    playerProperties.AverageVelocityAtStart = owningPlayer->_averageVelocity;
+
+    // Retrieving _stamina at offset 0x10E4
+    playerProperties.StaminaAtStart = owningPlayer->_stamina;
+
+    // Retrieve the current location of the owning player
+    FVector playerPositionAtStart = FVector(0.0f, 0.0f, 0.0f);
+
+    // Accessing root component at offset 0x160 to get location
+    if (owningPlayer->RootComponent != nullptr)
     {
-        owningPlayer = this->OwningCharacter.Get();
+        // Extract the location from the component's transform (offset 0x140)
+        playerPositionAtStart = owningPlayer->RootComponent->GetComponentLocation();
     }
 
-    if (owningPlayer != nullptr)
-    {
-        // Retrieving _averageVelocity at offset 0x1120
-        playerProperties.AverageVelocityAtStart = owningPlayer->_averageVelocity;
-
-        // Retrieving _stamina at offset 0x10E4
-        playerProperties.StaminaAtStart = owningPlayer->_stamina;
-
-        // Retrieve the current location of the owning player
-        FVector playerPositionAtStart = FVector(0.0f, 0.0f, 0.0f);
-        
-        // Accessing root component at offset 0x160 to get location
-        if (owningPlayer->RootComponent != nullptr)
-        {
-            // Extract the location from the component's transform (offset 0x140)
-            playerPositionAtStart = owningPlayer->RootComponent->GetComponentLocation();
-        }
-        
-        playerProperties.PlayerPositionAtStart = playerPositionAtStart;
-    }
+    playerProperties.PlayerPositionAtStart = playerPositionAtStart;
 
     // Assign the requester property
     playerProperties.Requester = requester;
 
     // Fill in snap-related properties querying the interaction definition
-    if (IsValid(interaction) == true)
-    {
-        playerProperties.SnapPositionAtStart = interaction->GetSnapPointPosition(requester);
-        playerProperties.SnapRotationAtStart = interaction->GetSnapPointRotation(requester);
-        playerProperties.SnapDistanceAtStart = interaction->GetSnapDistance(requester);
-        playerProperties.SnapTimeAtStart = interaction->GetSnapTime(requester);
-    }
+    playerProperties.SnapPositionAtStart = interaction->GetSnapPointPosition(requester);
+    playerProperties.SnapRotationAtStart = interaction->GetSnapPointRotation(requester);
+    playerProperties.SnapDistanceAtStart = interaction->GetSnapDistance(requester);
+    playerProperties.SnapTimeAtStart = interaction->GetSnapTime(requester);
 }
 
 // starts at line 1616
@@ -2752,10 +2642,7 @@ void UPlayerInteractionHandler::TriggerSkillCheck()
     {
         // Activate the skill check associated with the current interaction
         // Delay parameter is hardcoded to 1.0f
-        if (this->_skillCheck != nullptr)
-        {
-            this->_skillCheck->ActivateSkillCheck(this->_currentInteraction, 1.0f);
-        }
+        this->_skillCheck->ActivateSkillCheck(this->_currentInteraction, 1.0f);
     }
 }
 
@@ -2769,23 +2656,20 @@ void UPlayerInteractionHandler::ForceBeginSkillCheckProgress()
 // starts at line 1630
 void UPlayerInteractionHandler::SetSkillCheckTimer(float delay)
 {
-    // Retrieve the World safely
+    // Retrieve the World
     UWorld* world = this->WorldPrivate;
     if (world == nullptr)
     {
         world = this->GetWorld_Uncached();
     }
 
-    if (world != nullptr)
-    {
-        FTimerManager& timerManager = world->GetTimerManager();
+    FTimerManager& timerManager = world->GetTimerManager();
 
-        // Set the timer to trigger the skill check
-        // - Calls UPlayerInteractionHandler::OnSkillCheckTimerTrigger
-        // - The timer loops (true)
-        // - InFirstDelay is configured as -1.0f (using default delay)
-        timerManager.SetTimer(this->_skillCheckTimerHandle, this, &UPlayerInteractionHandler::OnSkillCheckTimerTrigger, delay, true, -1.0f);
-    }
+    // Set the timer to trigger the skill check
+    // - Calls UPlayerInteractionHandler::OnSkillCheckTimerTrigger
+    // - The timer loops (true)
+    // - InFirstDelay is configured as -1.0f (using default delay)
+    timerManager.SetTimer(this->_skillCheckTimerHandle, this, &UPlayerInteractionHandler::OnSkillCheckTimerTrigger, delay, true, -1.0f);
 }
 
 // starts at line 1635
@@ -2810,21 +2694,17 @@ bool UPlayerInteractionHandler::HasActiveSkillCheck() const
 void UPlayerInteractionHandler::AddPlayerDependency(ADBDPlayer* playerDependency)
 {
     // Ensure the player dependency passed in is valid
-    if (IsValid(playerDependency) == true && playerDependency->IsActorBeingDestroyed() == false)
+    if (playerDependency != nullptr && playerDependency->IsPendingKill() == false && playerDependency->IsActorBeingDestroyed() == false)
     {
-        if (playerDependency->IsValidImpl() == true)
+        if (playerDependency->IsPendingKill() == false && playerDependency->IsValidImpl() == true)
         {
-            // Ensure the owning character is valid
-            if (this->OwningCharacter.IsValid() == true)
-            {
-                ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
-                
-                // Notify the dependent player that they are being interacted with
-                playerDependency->Multicast_SetInteractingPlayer(owningCharacter);
+            ADBDPlayer* owningCharacter = this->OwningCharacter.Get();
 
-                // Add the valid player dependency to the internal tracking array
-                this->_currentPlayerDependencies.Add(playerDependency);
-            }
+            // Notify the dependent player that they are being interacted with
+            playerDependency->Multicast_SetInteractingPlayer(owningCharacter);
+
+            // Add the valid player dependency to the internal tracking array
+            this->_currentPlayerDependencies.Add(playerDependency);
         }
     }
 }
@@ -2837,9 +2717,9 @@ void UPlayerInteractionHandler::ClearPlayerDependencies()
     {
         ADBDPlayer* dependentPlayer = this->_currentPlayerDependencies[i];
 
-        if (IsValid(dependentPlayer) == true && dependentPlayer->IsActorBeingDestroyed() == false)
+        if (dependentPlayer != nullptr && dependentPlayer->IsPendingKill() == false && dependentPlayer->IsActorBeingDestroyed() == false)
         {
-            if (dependentPlayer->IsValidImpl() == true)
+            if (dependentPlayer->IsPendingKill() == false && dependentPlayer->IsValidImpl() == true)
             {
                 // Clear the interacting player on the dependent player
                 dependentPlayer->Multicast_SetInteractingPlayer(nullptr);
@@ -2859,9 +2739,9 @@ bool UPlayerInteractionHandler::ArePlayerDependenciesLocked() const
     {
         ADBDPlayer* dependentPlayer = this->_currentPlayerDependencies[i];
 
-        if (IsValid(dependentPlayer) == true && dependentPlayer->IsActorBeingDestroyed() == false)
+        if (dependentPlayer != nullptr && dependentPlayer->IsPendingKill() == false && dependentPlayer->IsActorBeingDestroyed() == false)
         {
-            if (dependentPlayer->IsValidImpl() == true)
+            if (dependentPlayer->IsPendingKill() == false && dependentPlayer->IsValidImpl() == true)
             {
                 // Checking a specific byte property at offset 0xC04
                 if (dependentPlayer->IsInteracting == true)

@@ -21,7 +21,7 @@ UDBDDebugInputComponent::UDBDDebugInputComponent()
 // starts at line 64
 void UDBDDebugInputComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-    Super::TickComponent(this, DeltaTime, TickType, ThisTickFunction);
+    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
 // starts at line 95

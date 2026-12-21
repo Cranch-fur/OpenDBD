@@ -47,85 +47,41 @@ void UDBDOnlineSessionClient::JoinSession(FName SessionName, const FOnlineSessio
     }
 
     UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->OuterPrivate);
-    if (DBDGameInstance != nullptr)
+    if (IsValid(DBDGameInstance) == true)
     {
-        ADBDPlayerController* LocalPlayerController = DBDGameInstance->GetLocalPlayerController();
-        ADBDPlayerState* LocalPlayerState = DBDGameInstance->GetLocalPlayerState();
+        ADBDPlayerController* LocalPlayerController = Cast<ADBDPlayerController>(DBDGameInstance->GetLocalPlayerController());
+        ADBDPlayerState* LocalPlayerState = Cast<ADBDPlayerState>(DBDGameInstance->GetLocalPlayerState());
 
         // Check if the player is in a state where they need to gracefully leave the current game first
-        if (LocalPlayerController != nullptr && IsValid(LocalPlayerState) && LocalPlayerState->IsActorBeingDestroyed() == false)
+        if (IsValid(LocalPlayerController) == true && LocalPlayerController->IsActorBeingDestroyed() == false && IsValid(LocalPlayerController) == true &&
+            IsValid(LocalPlayerState) == true && LocalPlayerState->IsActorBeingDestroyed() == false && IsValid(LocalPlayerState) == true &&
+            LocalPlayerState->_inParadise == false &&
+            LocalPlayerState->PlayerData._playerGameState != EGameState::VE_Disconnected &&
+            LocalPlayerState->PlayerData._playerGameState != EGameState::VE_ManuallyLeftMatch)
         {
-            if (LocalPlayerState->_inParadise == false && 
-                LocalPlayerState->PlayerData._playerGameState != EGameState::VE_Disconnected && 
-                LocalPlayerState->PlayerData._playerGameState != EGameState::VE_ManuallyLeftMatch)
+            // Manage the player disconnected delegate before leaving
+            if (this->OnPlayerDisconnectedHandle.IsValid() == true)
             {
-                // Manage the player disconnected delegate before leaving
-                if (this->OnPlayerDisconnectedHandle.IsValid() == true)
-                {
-                    LocalPlayerState->_onPlayerDisconnectedDelegate.Remove(this->OnPlayerDisconnectedHandle);
-                    this->OnPlayerDisconnectedHandle.Reset();
-                }
-
-                this->OnPlayerDisconnectedHandle = LocalPlayerState->_onPlayerDisconnectedDelegate.Add(this->_onPlayerDisconnectedDelegate);
-                
-                LocalPlayerController->Server_LeaveGame();
-                return; // Exit and wait for the leave process to complete
+                LocalPlayerState->_onPlayerDisconnectedDelegate.Remove(this->OnPlayerDisconnectedHandle);
+                this->OnPlayerDisconnectedHandle.Reset();
             }
+
+            this->OnPlayerDisconnectedHandle = LocalPlayerState->_onPlayerDisconnectedDelegate.Add(this->_onPlayerDisconnectedDelegate);
+
+            LocalPlayerController->Server_LeaveGame();
+            return; // Exit and wait for the leave process to complete
         }
 
         // If not in a game or already handled, shut down the net driver
         UWorld* World = DBDGameInstance->GetWorld();
-        if (GEngine != nullptr)
-        {
-            GEngine->ShutdownWorldNetDriver(World);
-        }
+        GEngine->ShutdownWorldNetDriver(World);
     }
 
     // Access the Matchmaking Presence Subsystem
     TSharedRef<IMatchmakingPresenceSubsystem> Matchmaking = IOnlinePresencePlugin::Matchmaking();
 
     // Check session states to see if we need to End an existing session before joining a new one
-    if (Matchmaking->GetSessionState(PartySessionName) == EOnlineSessionState::Ended || Matchmaking->GetSessionState(PartySessionName) == EOnlineSessionState::NoSession)
-    {
-        if (Matchmaking->GetSessionState(GameSessionName) == EOnlineSessionState::Ended || Matchmaking->GetSessionState(GameSessionName) == EOnlineSessionState::NoSession)
-        {
-            // Standard Join Logic
-            ULocalPlayer* LocalPlayer = DBDGameInstance->GetLocalPlayerByIndex(0);
-            UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
-            
-            // Clear current search params/SessionId
-            OnlineSystemHandler->_searchParams.SessionId.Empty();
-
-            // Swap out the default Join delegate for the DBD specific one
-            if (this->OnJoinSessionCompleteDelegateHandle.IsValid() == true)
-            {
-                Matchmaking->ClearOnJoinSessionCompleteDelegate_Handle(this->OnJoinSessionCompleteDelegateHandle);
-                this->OnJoinSessionCompleteDelegateHandle.Reset();
-            }
-
-            this->DBDOnJoinSessionCompleteDelegateHandle = Matchmaking->AddOnJoinSessionCompleteDelegate_Handle(this->DBDOnJoinSessionCompleteDelegate);
-
-            // Attempt to join via GameInstance
-            if (DBDGameInstance->JoinSession(LocalPlayer, SearchResult) == false)
-            {
-                // If immediate failure, execute delegate with failure result (0x7 = Pending | Failure | 0x4)
-                this->DBDOnJoinSessionCompleteDelegate.ExecuteIfBound(sessionToUse, EOnJoinSessionCompleteResult::UnknownError);
-            }
-        }
-        else
-        {
-            // Need to end GameSession first
-            if (this->OnEndBeforeJoinSessionCompleteDelegateHandle.IsValid() == true)
-            {
-                Matchmaking->ClearOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegateHandle);
-                this->OnEndBeforeJoinSessionCompleteDelegateHandle.Reset();
-            }
-
-            this->OnEndBeforeJoinSessionCompleteDelegateHandle = Matchmaking->AddOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegate);
-            Matchmaking->EndSession(GameSessionName);
-        }
-    }
-    else
+    if (Matchmaking->GetSessionState(PartySessionName) == EOnlineSessionState::Pending || Matchmaking->GetSessionState(PartySessionName) == EOnlineSessionState::InProgress)
     {
         // Need to end PartySession first
         if (this->OnEndBeforeJoinSessionCompleteDelegateHandle.IsValid() == true)
@@ -137,13 +93,50 @@ void UDBDOnlineSessionClient::JoinSession(FName SessionName, const FOnlineSessio
         this->OnEndBeforeJoinSessionCompleteDelegateHandle = Matchmaking->AddOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegate);
         Matchmaking->EndSession(PartySessionName);
     }
+    else if (Matchmaking->GetSessionState(GameSessionName) == EOnlineSessionState::Pending || Matchmaking->GetSessionState(GameSessionName) == EOnlineSessionState::InProgress)
+    {
+        // Need to end GameSession first
+        if (this->OnEndBeforeJoinSessionCompleteDelegateHandle.IsValid() == true)
+        {
+            Matchmaking->ClearOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegateHandle);
+            this->OnEndBeforeJoinSessionCompleteDelegateHandle.Reset();
+        }
+
+        this->OnEndBeforeJoinSessionCompleteDelegateHandle = Matchmaking->AddOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegate);
+        Matchmaking->EndSession(GameSessionName);
+    }
+    else
+    {
+        // Standard Join Logic
+        ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(DBDGameInstance->GetLocalPlayerByIndex(0));
+        UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
+
+        // Clear current search params/SessionId
+        OnlineSystemHandler->_searchParams.SessionId.Empty();
+
+        // Swap out the default Join delegate for the DBD specific one
+        if (this->OnJoinSessionCompleteDelegateHandle.IsValid() == true)
+        {
+            Matchmaking->ClearOnJoinSessionCompleteDelegate_Handle(this->OnJoinSessionCompleteDelegateHandle);
+            this->OnJoinSessionCompleteDelegateHandle.Reset();
+        }
+
+        this->DBDOnJoinSessionCompleteDelegateHandle = Matchmaking->AddOnJoinSessionCompleteDelegate_Handle(this->DBDOnJoinSessionCompleteDelegate);
+
+        // Attempt to join via GameInstance
+        if (DBDGameInstance->JoinSession(LocalPlayer, SearchResult) == false)
+        {
+            // If immediate failure, execute delegate with failure result
+            this->DBDOnJoinSessionCompleteDelegate.ExecuteIfBound(sessionToUse, EOnJoinSessionCompleteResult::UnknownError);
+        }
+    }
 }
 
 // starts at line 120
 void UDBDOnlineSessionClient::DBD_OnJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result)
 {
     // Log the result of the join session attempt
-    UE_LOG(LogOnline, Log, TEXT("OnJoinSessionComplete %s bSuccess: %d"), *SessionName.ToString(), Result);
+    UE_LOG(LogOnline, Verbose, TEXT("OnJoinSessionComplete %s bSuccess: %d"), *SessionName.ToString(), Result);
 
     // Get the Matchmaking Presence Subsystem and clear the join delegate
     TSharedRef<IMatchmakingPresenceSubsystem> Matchmaking = IOnlinePresencePlugin::Matchmaking();
@@ -154,13 +147,9 @@ void UDBDOnlineSessionClient::DBD_OnJoinSessionComplete(FName SessionName, EOnJo
     if (Result == EOnJoinSessionCompleteResult::Success)
     {
         UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-        if (DBDGameInstance != nullptr)
+        if (IsValid(DBDGameInstance->GetOnlineSystemHandler()) == true)
         {
-            UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
-            if (IsValid(OnlineSystemHandler))
-            {
-                OnlineSystemHandler->TravelToSession(SessionName);
-            }
+            DBDGameInstance->GetOnlineSystemHandler()->TravelToSession(SessionName);
         }
     }
 
@@ -172,26 +161,24 @@ void UDBDOnlineSessionClient::DBD_OnJoinSessionComplete(FName SessionName, EOnJo
 void UDBDOnlineSessionClient::OnSetPlayerAsDisconnectedComplete()
 {
     UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->OuterPrivate);
-    
-    // IsValid checks both for nullptr and !IsPendingKill() (flag 0x20000000)
-    if (IsValid(DBDGameInstance))
+    if (IsValid(DBDGameInstance) == false)
     {
-        ADBDPlayerState* LocalPlayerState = DBDGameInstance->GetLocalPlayerState();
-        
-        // Additionally check if the actor is not being destroyed (bitfield offset 0x140 & 4)
-        if (IsValid(LocalPlayerState) && LocalPlayerState->IsActorBeingDestroyed() == false)
-        {
-            // Remove the disconnected delegate handler if it's currently bound
-            if (this->OnPlayerDisconnectedHandle.IsValid() == true)
-            {
-                LocalPlayerState->_onPlayerDisconnectedDelegate.Remove(this->OnPlayerDisconnectedHandle);
-                this->OnPlayerDisconnectedHandle.Reset();
-            }
-        }
-        
-        // Execute the join session using cached data
-        this->JoinSession(GameSessionName, this->CachedSessionResult);
+        return;
     }
+
+    ADBDPlayerState* LocalPlayerState = Cast<ADBDPlayerState>(DBDGameInstance->GetLocalPlayerState());
+    if (IsValid(LocalPlayerState) == true && LocalPlayerState->IsActorBeingDestroyed() == false && IsValid(LocalPlayerState) == true)
+    {
+        // Remove the disconnected delegate handler if it's currently bound
+        if (this->OnPlayerDisconnectedHandle.IsValid() == true)
+        {
+            LocalPlayerState->_onPlayerDisconnectedDelegate.Remove(this->OnPlayerDisconnectedHandle);
+            this->OnPlayerDisconnectedHandle.Reset();
+        }
+    }
+
+    // Execute the join session using cached data
+    this->JoinSession(GameSessionName, this->CachedSessionResult);
 }
 
 // starts at line 156
@@ -202,7 +189,7 @@ void UDBDOnlineSessionClient::OnEndBeforeJoinSessionComplete(FName SessionName, 
 
     // Clear the OnEnd delegate handler as it has just been executed
     Matchmaking->ClearOnEndSessionCompleteDelegate_Handle(this->OnEndBeforeJoinSessionCompleteDelegateHandle);
-    
+
     // Clear the existing OnDestroy delegate handler if it's currently bound
     if (this->OnDestroyBeforeJoinSessionCompleteDelegateHandle.IsValid() == true)
     {
@@ -215,18 +202,15 @@ void UDBDOnlineSessionClient::OnEndBeforeJoinSessionComplete(FName SessionName, 
 
     // Get the outer game instance to process the session destruction
     UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->OuterPrivate);
-    
+
     // Ensure the game instance is valid and not pending destruction
-    if (IsValid(DBDGameInstance))
+    if (IsValid(DBDGameInstance) == true)
     {
         // End the current authentication session
         DBDGameInstance->EndAuthentication();
 
-        // Get the online system handler and instruct it to destroy the existing session
-        UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
-        
         // Destroy the existing session. Note: the `setBusy` parameter is passed as false (0)
-        OnlineSystemHandler->DestroyExistingSession(SessionName, false);
+        DBDGameInstance->GetOnlineSystemHandler()->DestroyExistingSession(SessionName, false);
     }
 }
 
@@ -259,47 +243,45 @@ void UDBDOnlineSessionClient::OnSessionUserInviteAccepted(bool bWasSuccess, int3
         int32 hostVersion = -1;
         int32 gameTypeVal = -1;
 
-        // Try to retrieve the VERSION_MATCH_KEY from the invite's session settings
-        if (InviteResult.Session.SessionSettings.Get<int32>(VERSION_MATCH_KEY, hostVersion))
+        // Try to retrieve the VERSION_MATCH_KEY and GAMETYPE settings from the invite's session settings
+        if (InviteResult.Session.SessionSettings.Settings.Contains(VERSION_MATCH_KEY) == true &&
+            InviteResult.Session.SessionSettings.Settings.Contains(FName("GAMETYPE")) == true)
         {
+            InviteResult.Session.SessionSettings.Get<int32>(VERSION_MATCH_KEY, hostVersion);
+
             // Get the local build version hash
             int32 localVersion = GetDBDVersionNumberAsHash();
             bool bVersionsMatch = (hostVersion == localVersion);
 
-            // Try to retrieve the GAMETYPE from the invite's session settings
-            if (InviteResult.Session.SessionSettings.Get<int32>("GAMETYPE", gameTypeVal))
+            InviteResult.Session.SessionSettings.Get<int32>("GAMETYPE", gameTypeVal);
+
+            // Ensure a valid game type (fallback to 3 if negative/invalid)
+            uint8 finalGameType = 3;
+            if (gameTypeVal >= 0)
             {
-                // Ensure a valid game type (fallback to 3 if negative/invalid)
-                uint8 finalGameType = 3;
-                if (gameTypeVal >= 0)
+                finalGameType = (uint8)gameTypeVal;
+            }
+
+            // If versions match and it is a valid game type, proceed with the join
+            if (bVersionsMatch && finalGameType != 0)
+            {
+                UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->OuterPrivate);
+                UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
+                if (IsValid(OnlineSystemHandler) == true)
                 {
-                    finalGameType = (uint8)gameTypeVal;
+                    OnlineSystemHandler->SetJoinParamsFromSession(InviteResult);
                 }
 
-                // If versions match and it is a valid game type, proceed with the join
-                if (bVersionsMatch && finalGameType != 0)
-                {
-                    UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->OuterPrivate);
-                    if (IsValid(DBDGameInstance))
-                    {
-                        UOnlineSystemHandler* OnlineSystemHandler = DBDGameInstance->GetOnlineSystemHandler();
-                        if (IsValid(OnlineSystemHandler))
-                        {
-                            OnlineSystemHandler->SetJoinParamsFromSession(InviteResult);
-                        }
-                    }
+                // Call the base class implementation (pass UserId by value implicitly since it's a TSharedPtr)
+                Super::OnSessionUserInviteAccepted(bWasSuccess, ControllerId, UserId, InviteResult);
 
-                    // Call the base class implementation (pass UserId by value implicitly since it's a TSharedPtr)
-                    Super::OnSessionUserInviteAccepted(bWasSuccess, ControllerId, UserId, InviteResult);
-                    
-                    // Broadcast the internal multicast delegate for systems listening to invite joins
-                    this->OnJoinFromInvite.Broadcast(bWasSuccess, ControllerId, UserId, InviteResult);
-                }
-                else 
-                {
-                    // Versions mismatched or invalid game type, log the failure
-                    UE_LOG(LogGameFlow, Log, TEXT("Trying to join a friend with a different version of the game."));
-                }
+                // Broadcast the internal multicast delegate for systems listening to invite joins
+                this->OnJoinFromInvite.Broadcast(bWasSuccess, ControllerId, UserId, InviteResult);
+            }
+            else
+            {
+                // Versions mismatched or invalid game type, log the failure
+                UE_LOG(GameFlow, Log, TEXT("Trying to join a friend with a different version of the game."));
             }
         }
     }
@@ -312,23 +294,18 @@ void UDBDOnlineSessionClient::OnPlayTogetherEventReceived(int32 UserIndex, TArra
     this->_hasPlayTogetherNotification = true;
 
     // Store the received user index and invite list internally
-    this->_playTogetherUserIndex = UserIndex;
     this->_playTogetherInviteList = UserIdList;
-
-    // Create a local copy of the UserIdList to broadcast
-    // The disassembly shows a manual copy loop with ref-count increments, 
-    // which is the standard behavior of the TArray copy constructor when it contains TSharedPtrs.
-    TArray<TSharedPtr<const FUniqueNetId>> BroadcastList = UserIdList;
+    this->_playTogetherUserIndex = UserIndex;
 
     // Broadcast the Play Together host request to any listeners
-    this->OnPlayTogetherHostRequest.Broadcast(UserIndex, BroadcastList);
+    this->OnPlayTogetherHostRequest.Broadcast(UserIndex, UserIdList);
 }
 
 // starts at line 317
 void UDBDOnlineSessionClient::SetAllowInvites(bool invitesAllowed)
 {
     // Log the current status of invites being allowed or disallowed
-    UE_LOG(LogGameFlow, Log, TEXT("SetAllowInvites: %s"), invitesAllowed ? TEXT("true") : TEXT("false"));
+    UE_LOG(GameFlow, Log, TEXT("SetAllowInvites: %s"), invitesAllowed ? TEXT("true") : TEXT("false"));
 
     // Set the internal flag controlling whether invites can be accepted
     this->_allowAcceptedInvites = invitesAllowed;

@@ -40,7 +40,7 @@ bool BaseState::AddState(TSharedPtr<BaseState> state)
     }
 
     // Check if the state's name is empty
-    if (state->_name.Len() <= 1)
+    if (state->_name.IsEmpty())
     {
         UE_LOG(LogSM, Error, TEXT("Cannot add a state with an empty name"));
         return false;
@@ -97,12 +97,6 @@ bool BaseState::SubStateAlreadyExists(TSharedPtr<BaseState> state) const
         // Retrieve the current sub-state for comparison
         TSharedPtr<BaseState> currentSubState = this->_subStates[i];
 
-        // Ensure the current sub-state pointer is valid before accessing its data
-        if (currentSubState.IsValid() == false)
-        {
-            continue;
-        }
-
         // Compare the name of the existing sub-state with the incoming state's name
         if (currentSubState->_name.Equals(state->_name, ESearchCase::IgnoreCase) == true)
         {
@@ -123,12 +117,6 @@ TSharedPtr<BaseState> BaseState::GetState(const FString& stateName) const
     {
         // Get the sub-state from the array
         TSharedPtr<BaseState> subState = this->_subStates[i];
-
-        // Ensure the pointer is valid before comparing its properties
-        if (subState.IsValid() == false)
-        {
-            continue;
-        }
 
         // Compare the name of the current sub-state to the requested stateName.
         if (subState->_name.Equals(stateName, ESearchCase::IgnoreCase) == true)
@@ -152,7 +140,7 @@ void BaseState::EnterState(UObject* owner)
     FString logMessage = FString::Printf(TEXT("<Entering state %s>"), *this->_name);
 
     // Pass the formatted message to the state machine's specific logging function
-    this->_stateMachine->LogSMLog(*finalLogString);
+    this->_stateMachine->LogSMLog(*logMessage);
 
     // Call the virtual OnEnter method for any specific class implementations
     this->OnEnter(owner);
@@ -163,13 +151,13 @@ void BaseState::TickState(UObject* owner, float deltaTime)
 {
     // FMsg::Logf_Internal__VA with verbosity 7 (ELogVerbosity::VeryVerbose) represents the UE_LOG macro
     UE_LOG(LogSM, VeryVerbose, TEXT("%s %s Ticking state %s, num tick %d"), 
-           this->_stateMachine->GetMachineType(), *owner->GetFName().ToString(), *this->_name, this->_numTickInState);
+           *this->_stateMachine->GetMachineType(), *owner->GetFName().ToString(), *this->_name, this->_numTickInState);
 
-    // Call the virtual OnTick method, passing the delta time (notably missing in the IDA pseudo, but present in the function signature and _V)
-    this->OnTick(owner, deltaTime);
-
-    // Increment the number of ticks this state has been active
+    // Increment the number of ticks this state has been active before calling OnTick
     this->_numTickInState++;
+
+    // Call the virtual OnTick method, passing the delta time
+    this->OnTick(owner, deltaTime);
 }
 
 // starts at line 119

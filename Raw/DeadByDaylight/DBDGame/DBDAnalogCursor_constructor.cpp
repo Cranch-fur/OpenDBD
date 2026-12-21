@@ -1,16 +1,15 @@
 void __fastcall FDBDAnalogCursor::FDBDAnalogCursor(FDBDAnalogCursor* this)
 {
-	__int16 v2; // [rsp+30h] [rbp+8h]
-
 	FAnalogCursor::FAnalogCursor(this);
-	*(_WORD*)&this->IsUsingGamePad = 0;
+	this->IsUsingGamePad = 0;
+	this->IsSticky = 0;
 	this->__vftable = (FDBDAnalogCursor_vtbl*)&FDBDAnalogCursor::vftable;
-		this->_cursorDefaultSpeed = 1800.0;
-	this->_cursorStickySpeed = 950.0;
-	this->_cursorStickIgnore = 2.0;
-	this->_lastKeyEvent.ModifierKeys = (FModifierKeysState)(v2 & 0xFE00);
+	this->_cursorDefaultSpeed = 1800.0f;
+	this->_cursorStickySpeed = 950.0f;
+	this->_cursorStickIgnore = 2.0f;
+	this->_lastKeyEvent.ModifierKeys = FModifierKeysState();
 	this->_lastKeyEvent.__vftable = (FKeyEvent_vtbl*)&FKeyEvent::vftable;
-		this->_lastKeyEvent.UserIndex = 0;
+	this->_lastKeyEvent.UserIndex = 0;
 	this->_lastKeyEvent.bIsRepeat = 0;
 	this->_lastKeyEvent.EventPath = 0;
 	this->_lastKeyEvent.Key.KeyName.CompositeComparisonValue = 0;

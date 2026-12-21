@@ -7,6 +7,8 @@ FDBDAnalogCursor::LockHorizontal
 FDBDAnalogCursor::LockVertical
 FDBDAnalogCursor::MoveCursorBy
 FDBDAnalogCursor::SetCursorSpeeds
+FDBDAnalogCursor::SetCursorStickySpeed
+FDBDAnalogCursor::SetGameInstance
 FDBDAnalogCursor::SetStickines
 FDBDAnalogCursor::Tick
 FDBDAnalogCursor::UpdateCursor

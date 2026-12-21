@@ -4,11 +4,14 @@ UDBDPlayerData::SetLightSpawned
 UDBDPlayerData::SetLoadoutSpawned
 UDBDPlayerData::IsLightSpawned
 UDBDPlayerData::IsLoadoutSpawned
+UDBDPlayerData::Server_SetControlRotation_Validate
 UDBDPlayerData::Server_SetControlRotation_Implementation
 UDBDPlayerData::Server_LightSpawned_Implementation
+UDBDPlayerData::Server_LightSpawned_Validate
 UDBDPlayerData::Server_LoadoutSpawned_Implementation
+UDBDPlayerData::Server_LoadoutSpawned_Validate
 UDBDPlayerData::SetIntroCompleted
 UDBDPlayerData::IsIntroCompleted
 UDBDPlayerData::Server_SetIntroCompleted_Implementation
-UDBDPlayerData::Server_LoadoutSpawned_Validate
+UDBDPlayerData::Server_SetIntroCompleted_Validate
 UDBDPlayerData::GetPlayerData

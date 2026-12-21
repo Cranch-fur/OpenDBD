@@ -317,12 +317,7 @@ void UActorClipperComponent::CollectAllSceneComponents(const USceneComponent* sc
     for (int32 j = 0; j < sceneComponent->AttachChildren.Num(); ++j)
     {
         USceneComponent* ChildComponent = sceneComponent->AttachChildren[j];
-        
-        // Ensure child component is valid before recursion
-        if (ChildComponent != nullptr)
-        {
-            this->CollectAllSceneComponents(ChildComponent, inOutComponents);
-        }
+        this->CollectAllSceneComponents(ChildComponent, inOutComponents);
     }
 }
 
@@ -376,7 +371,7 @@ void UActorClipperComponent::SetClippingEnabled(bool enabled)
 
                         // Calling a virtual function on the USceneComponent.
                         // The virtual function is located at offset 0x3C8 (968 decimal) in the VTable.
-                        PrimitiveComponent->SetLocallyClipped(false, false);
+                        SceneComponent->SetLocallyClipped(false, false);
                     }
                 }
             }

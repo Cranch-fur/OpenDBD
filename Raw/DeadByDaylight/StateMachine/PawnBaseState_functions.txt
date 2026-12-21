@@ -1,2 +1,3 @@
 PawnBaseState::PawnBaseState
+PawnBaseState::GetPawn
 PawnBaseState::IsLocallyControlled

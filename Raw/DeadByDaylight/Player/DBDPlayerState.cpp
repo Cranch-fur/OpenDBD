@@ -51,7 +51,7 @@ ADBDPlayerState::ADBDPlayerState(const FObjectInitializer& ObjectInitializer)
     this->RitualHandler = ObjectInitializer.CreateDefaultSubobject<URitualHandlerComponent>(this, TEXT("RitualHandler"));
     this->AchievementHandler = ObjectInitializer.CreateDefaultSubobject<UAchievementHandlerComponent>(this, TEXT("AchievementHandler"));
     this->ActivityTracker = ObjectInitializer.CreateDefaultSubobject<UActivityTrackerComponent>(this, TEXT("ActivityTracker"));
-    this->BadgeEvaluator = ObjectInitializer.CreateDefaultSubobject<UDBDBadgeEvaluatorComponent>(this, TEXT("BadgeEvaluator"));
+    this->BadgeEvaluator = ObjectInitializer.CreateDefaultSubobject<UDBDBadgeEvaluatorComponent>(this, TEXT("BadgeHandlerComponent"));
     this->_gameplayNotificationManager = ObjectInitializer.CreateDefaultSubobject<UGameplayNotificationManager>(this, TEXT("GameplayNotificationManager"));
 }
 
@@ -76,26 +76,12 @@ void ADBDPlayerState::PostInitializeComponents()
     {
         // Bind RitualHandler and AchievementHandler to the local OnPlayerGameplayEvent delegate
         // Replaced the decompiled __Internal_AddDynamic calls with standard AddDynamic macro
-        if (this->RitualHandler != nullptr)
-        {
-            this->OnPlayerGameplayEvent.AddDynamic(this->RitualHandler, &URitualHandlerComponent::ReceiveGameEvent);
-        }
-        
-        if (this->AchievementHandler != nullptr)
-        {
-            this->OnPlayerGameplayEvent.AddDynamic(this->AchievementHandler, &UAchievementHandlerComponent::ReceiveGameEvent);
-        }
+        this->OnPlayerGameplayEvent.AddDynamic(this->RitualHandler, &URitualHandlerComponent::ReceiveGameEvent);
+        this->OnPlayerGameplayEvent.AddDynamic(this->AchievementHandler, &UAchievementHandlerComponent::ReceiveGameEvent);
 
         // Bind handlers to the UDBDGameInstance delegate
-        if (this->AchievementHandler != nullptr)
-        {
-            dbdGameInstance->GameEventTracker.OnGameflowEventNative.AddUObject(this->AchievementHandler, &UAchievementHandlerComponent::ReceiveGameflowEvent);
-        }
-
-        if (this->RitualHandler != nullptr)
-        {
-            dbdGameInstance->GameEventTracker.OnGameflowEventNative.AddUObject(this->RitualHandler, &URitualHandlerComponent::ReceiveGameflowEvent);
-        }
+        dbdGameInstance->GameEventTracker.OnGameflowEventNative.AddUObject(this->AchievementHandler, &UAchievementHandlerComponent::ReceiveGameflowEvent);
+        dbdGameInstance->GameEventTracker.OnGameflowEventNative.AddUObject(this->RitualHandler, &URitualHandlerComponent::ReceiveGameflowEvent);
     }
 }
 
@@ -156,10 +142,7 @@ void ADBDPlayerState::CopyDataFromCache(FPlayerstateDataCache cache)
 
     // Reset the ActivityTracker with inactiveTime from cache.
     // The assembly reads inactiveTime from offset 0x50 and passes activeTime as 0.0f.
-    if (this->ActivityTracker != nullptr)
-    {
-        this->ActivityTracker->Reset(cache.TimeInactive, 0.0f);
-    }
+    this->ActivityTracker->Reset(cache.TimeInactive, 0.0f);
 }
 
 // starts at line 161
@@ -235,17 +218,13 @@ void ADBDPlayerState::SetUniqueId(const TSharedPtr<const FUniqueNetId>& InUnique
         // The disassembly calls UDBDPersistentData::GetPlayerPersistentData.
         // The pointer to UDBDPersistentData is read from [rdi+3B8h], where rdi is the GameInstance.
         UDBDPersistentData* persistentData = dbdGameInstance->_persistentData;
-        
-        if (persistentData != nullptr)
+        FPlayerPersistentData* playerData = persistentData->GetPlayerPersistentData(netIdRepl);
+
+        // Ensure data was found and the SteamId array has more than 1 element
+        if (playerData != nullptr && playerData->SavedData.SharedData.SteamId.Len() > 1)
         {
-            FPlayerPersistentData* playerData = persistentData->GetPlayerPersistentData(netIdRepl);
-            
-            // Ensure data was found and the SteamId array has more than 1 element
-            if (playerData != nullptr && playerData->SavedData.SharedData.SteamId.Len() > 1)
-            {
-                // Copy the SteamId string.
-                this->SteamId = playerData->SavedData.SharedData.SteamId;
-            }
+            // Copy the SteamId string.
+            this->SteamId = playerData->SavedData.SharedData.SteamId;
         }
     }
 }
@@ -293,7 +272,10 @@ void ADBDPlayerState::SetGameRole(EPlayerRole role, bool ignoreGameType)
             
             if (IsValid(dbdGameState) == true && dbdGameState->IsActorBeingDestroyed() == false)
             {
-                dbdGameState->Server_UpdateGameRole();
+                if (IsValid(dbdGameState) == true)
+                {
+                    dbdGameState->Server_UpdateGameRole();
+                }
             }
         }
     }
@@ -470,20 +452,17 @@ int ADBDPlayerState::GetCurrentPlayerRankForRoleWithDiff(EPlayerRole role, int n
         // Fetch the design tunables object from the game instance.
         // The assembly uses offset 0xF0 from the game instance. 
         UDBDDesignTunables* tunables = dbdGameInstance->DesignTunables;
-        
-        if (tunables != nullptr)
+
+        // The disassembly checks the 'role' byte.
+        if (role == EPlayerRole::VE_Slasher)
         {
-            // The disassembly checks the 'role' byte.
-            if (role == EPlayerRole::VE_Slasher)
-            {
-                // Add the newSkulls diff to the current slasher skulls and calculate rank
-                return tunables->GetRankForSkulls(this->SlasherData.SlasherSkulls + newSkulls);
-            }
-            else if (role == EPlayerRole::VE_Camper)
-            {
-                // Add the newSkulls diff to the current camper skulls and calculate rank
-                return tunables->GetRankForSkulls(this->CamperData.CamperSkulls + newSkulls);
-            }
+            // Add the newSkulls diff to the current slasher skulls and calculate rank
+            return tunables->GetRankForSkulls(this->SlasherData.SlasherSkulls + newSkulls);
+        }
+        else if (role == EPlayerRole::VE_Camper)
+        {
+            // Add the newSkulls diff to the current camper skulls and calculate rank
+            return tunables->GetRankForSkulls(this->CamperData.CamperSkulls + newSkulls);
         }
     }
 
@@ -549,13 +528,13 @@ void ADBDPlayerState::Authority_HandleEnterParadiseScoreEvents()
         
         // The disassembly explicitly checks the validity of the actor using IsValidImpl.
         // In Unreal, this usually corresponds to checking if the pointer is valid and the actor is not pending kill.
-        if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false)
+        if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
         {
             // Get the controlled pawn and cast to ACamperPlayer
             // The disassembly checks offset 0x398 on AController, which corresponds to the Pawn pointer.
             ACamperPlayer* camperPlayer = Cast<ACamperPlayer>(controller->Character);
             
-            if (IsValid(camperPlayer) == true && camperPlayer->IsActorBeingDestroyed() == false && camperPlayer->IsValidImpl() == true)
+            if (IsValid(camperPlayer) == true && camperPlayer->IsActorBeingDestroyed() == false && IsValid(camperPlayer) == true && camperPlayer->IsValidImpl() == true)
             {
                 // Get the damage state of the camper
                 ECamperDamageState damageState = camperPlayer->GetDamageState();
@@ -625,7 +604,7 @@ void ADBDPlayerState::AuthoritySetInParadise(bool killed)
             // Get the owner and check if it's a valid DBDPlayerControllerBase
             ADBDPlayerControllerBase* playerController = Cast<ADBDPlayerControllerBase>(this->GetOwner());
             
-            if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false)
+            if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false && IsValid(playerController) == true)
             {
                 // Notify the controller that the player has finished playing
                 playerController->Authority_FinishedPlaying();
@@ -657,7 +636,7 @@ void ADBDPlayerState::Local_SetInParadiseOnDisconnectFromServer(bool killed)
         // Cast the owner actor to a DBDPlayerControllerBase
         ADBDPlayerControllerBase* playerController = Cast<ADBDPlayerControllerBase>(this->GetOwner());
 
-        if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false)
+        if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false && IsValid(playerController) == true)
         {
             // Notify the local client controller that the game has ended
             playerController->Client_GameEnded_Implementation();
@@ -736,7 +715,7 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
     // Validate Owner
     ADBDPlayerControllerBase* playerController = Cast<ADBDPlayerControllerBase>(this->GetOwner());
     
-    if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false)
+    if (IsValid(playerController) == true && playerController->IsActorBeingDestroyed() == false && IsValid(playerController) == true)
     {
         ACharacter* pawn = playerController->GetCharacter();
         if (pawn != nullptr)
@@ -747,7 +726,7 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
     }
 
     // --- Camper Inventory Handling ---
-    if (IsValid(camperPlayer) == true && camperPlayer->IsActorBeingDestroyed() == false && camperPlayer->IsValidImpl())
+    if (IsValid(camperPlayer) == true && camperPlayer->IsActorBeingDestroyed() == false && IsValid(camperPlayer) == true && camperPlayer->IsValidImpl())
     {
         bool isDeadOrSacrificed = (this->PlayerData._playerGameState == VE_Dead || this->PlayerData._playerGameState == VE_Sacrificed);
         
@@ -762,7 +741,7 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
         
         // The disassembly accesses player state at offset 928 (0x3A0) on the CamperPlayer.
         APlayerState* camperPlayerState = camperPlayer->PlayerState;
-        if (IsValid(camperPlayerState) == true && camperPlayerState->IsActorBeingDestroyed() == false)
+        if (IsValid(camperPlayerState) == true && camperPlayerState->IsActorBeingDestroyed() == false && IsValid(camperPlayerState) == true)
         {
             // It fetches the ID from offset 0x3A8 on the player state
             int32 playerIdForOffering = camperPlayerState->PlayerId;
@@ -783,7 +762,7 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
         TArray<ACollectable*> playerInventory = camperPlayer->GetPlayerInventory();
         for (ACollectable* item : playerInventory)
         {
-            if (IsValid(item) == true && item->IsActorBeingDestroyed() == false)
+            if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
             {
                 // Check if there is enough usage percent left to keep the item.
                 float usageLeft = item->GetUsePercentLeft();
@@ -798,11 +777,8 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
                     TArray<UItemAddon*>& addons = item->GetItemAddons();
                     for (UItemAddon* addon : addons)
                     {
-                        if (addon != nullptr)
-                        {
-                            // The disassembly fetches the FName of the addon at offset 30 (0x1E)
-                            localProfileData->AddNamedItemToInventory(addon->ID);
-                        }
+                        // The disassembly fetches the FName of the addon at offset 0xF0
+                        localProfileData->AddNamedItemToInventory(addon->ID);
                     }
                 }
             }
@@ -817,7 +793,7 @@ void ADBDPlayerState::Local_HandlePostGameInventory(bool killed)
     }
 
     // --- Slasher Inventory Handling ---
-    if (IsValid(slasherPlayer) == true && slasherPlayer->IsActorBeingDestroyed() == false && slasherPlayer->IsValidImpl())
+    if (IsValid(slasherPlayer) == true && slasherPlayer->IsActorBeingDestroyed() == false && IsValid(slasherPlayer) == true && slasherPlayer->IsValidImpl())
     {
         // Check for KillerItemLostPrevention offering (Type 11 / 0x0B based on IDA)
         if (dbdGameInstance->HasOfferingOfType(EOfferingEffectType::KillerItemLostPrevention, this->PlayerId))
@@ -860,111 +836,87 @@ void ADBDPlayerState::Local_HandlePostGameInventoryAchievements()
 
     // Fetch the player's persistent data
     FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(netIdRepl);
+    UDBDDesignTunables* tunables = dbdGameInstance->DesignTunables;
+
+    // --- Check for New Item Achievement ---
+    // If the item in the current loadout is different from the starting loadout,
+    // and it's not empty, it means they picked up a new item.
+    FName currentItem = playerData->CurrentLoadout.Item;
+    FName startingItem = playerData->StartingLoadout.Item;
     
-    if (playerData != nullptr)
+    // The disassembly checks against a specific empty constant value.
+    if (currentItem != startingItem &&
+        currentItem != LoadoutSlotDefaultValue::EMPTY)
     {
-        UDBDDesignTunables* tunables = dbdGameInstance->DesignTunables;
+        // 0x47 (71) corresponds to DBDCamperScore_NewItem based on IDA
+        dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDCamperScore_NewItem, 1.0f, this);
+    }
 
-        // --- Check for New Item Achievement ---
-        // If the item in the current loadout is different from the starting loadout, 
-        // and it's not empty, it means they picked up a new item.
-        FName currentItem = playerData->CurrentLoadout.Item;
-        FName startingItem = playerData->StartingLoadout.Item;
-        
-        // The disassembly checks against a specific empty constant value.
-        if (currentItem != startingItem &&
-            currentItem != LoadoutSlotDefaultValue::EMPTY)
+    // --- Setup Data for Ultra Rare Keep Achievement ---
+    FItemData* itemData = tunables->GetItemData(startingItem, true);
+    FItemAddonProperties* firstAddonData = nullptr;
+    FItemAddonProperties* secondAddonData = nullptr;
+
+    if (playerData->StartingLoadout.ItemAddOns.Num() >= 1)
+    {
+        firstAddonData = tunables->GetItemAddonData(playerData->StartingLoadout.ItemAddOns[0]);
+    }
+
+    if (playerData->StartingLoadout.ItemAddOns.Num() >= 2)
+    {
+        secondAddonData = tunables->GetItemAddonData(playerData->StartingLoadout.ItemAddOns[1]);
+    }
+
+    // --- Check for Ward Offering ---
+    FOfferingProperties* offeringData = tunables->GetOfferingData(playerData->StartingLoadout.CamperFavor, true);
+
+    if (offeringData != nullptr)
+    {
+        for (const FName& tag : offeringData->Tags)
         {
-            // 0x47 (71) corresponds to DBDCamperScore_NewItem based on IDA
-            if (dbdGameInstance->GameEventTracker != nullptr)
+            // The disassembly checks against an internal constant string for the ward tag
+            if (tag == OfferingTags::OFFERING_TAG_WARD)
             {
-                dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDCamperScore_NewItem, 1.0f, this);
+                return;
             }
         }
+    }
 
-        // --- Setup Data for Ultra Rare Keep Achievement ---
-        FItemData* itemData = nullptr;
-        FItemAddonProperties* firstAddonData = nullptr;
-        FItemAddonProperties* secondAddonData = nullptr;
+    // --- Check for Keep Ultra Rare Achievement ---
+    // This achievement triggers if the player kept an ultra-rare (rarity >= 4) item or addon,
+    // AND they did NOT use a ward offering to protect it.
+    bool keptUltraRare = false;
 
-        if (tunables != nullptr)
-        {
-            itemData = tunables->GetItemData(startingItem, true);
+    // Check if they kept their ultra-rare base item
+    if (itemData != nullptr &&
+        startingItem == currentItem &&
+        itemData->Rarity >= EItemRarity::UltraRare)
+    {
+        keptUltraRare = true;
+    }
 
-            if (playerData->StartingLoadout.ItemAddOns.Num() >= 1)
-            {
-                firstAddonData = tunables->GetItemAddonData(playerData->StartingLoadout.ItemAddOns[0]);
-            }
+    // Check if they kept an ultra-rare first addon
+    if (!keptUltraRare && firstAddonData != nullptr &&
+        playerData->CurrentLoadout.ItemAddOns.Num() >= 1 &&
+        playerData->StartingLoadout.ItemAddOns[0] == playerData->CurrentLoadout.ItemAddOns[0] &&
+        firstAddonData->Rarity >= EItemRarity::UltraRare)
+    {
+        keptUltraRare = true;
+    }
 
-            if (playerData->StartingLoadout.ItemAddOns.Num() >= 2)
-            {
-                secondAddonData = tunables->GetItemAddonData(playerData->StartingLoadout.ItemAddOns[1]);
-            }
-        }
+    // Check if they kept an ultra-rare second addon
+    if (!keptUltraRare && secondAddonData != nullptr &&
+        playerData->CurrentLoadout.ItemAddOns.Num() >= 2 &&
+        playerData->StartingLoadout.ItemAddOns[1] == playerData->CurrentLoadout.ItemAddOns[1] &&
+        secondAddonData->Rarity >= EItemRarity::UltraRare)
+    {
+        keptUltraRare = true;
+    }
 
-        // --- Check for Ward Offering ---
-        bool hasWardOffering = false;
-        FOfferingProperties* offeringData = nullptr;
-        if (tunables != nullptr)
-        {
-            offeringData = tunables->GetOfferingData(playerData->StartingLoadout.CamperFavor, true);
-        }
-
-        if (offeringData != nullptr)
-        {
-            for (const FName& tag : offeringData->Tags)
-            {
-                // The disassembly checks against an internal constant string for the ward tag
-                if (tag == OfferingTags::OFFERING_TAG_WARD) 
-                {
-                    hasWardOffering = true;
-                    break;
-                }
-            }
-        }
-
-        // --- Check for Keep Ultra Rare Achievement ---
-        // This achievement triggers if the player kept an ultra-rare (rarity >= 4) item or addon,
-        // AND they did NOT use a ward offering to protect it.
-        if (!hasWardOffering)
-        {
-            bool keptUltraRare = false;
-
-            // Check if they kept their ultra-rare base item
-            if (itemData != nullptr && 
-                startingItem == currentItem && 
-                itemData->Rarity >= EItemRarity::UltraRare)
-            {
-                keptUltraRare = true;
-            }
-            
-            // Check if they kept an ultra-rare first addon
-            if (!keptUltraRare && firstAddonData != nullptr && 
-                playerData->CurrentLoadout.ItemAddOns.Num() >= 1 &&
-                playerData->StartingLoadout.ItemAddOns[0] == playerData->CurrentLoadout.ItemAddOns[0] &&
-                firstAddonData->Rarity >= EItemRarity::UltraRare)
-            {
-                keptUltraRare = true;
-            }
-
-            // Check if they kept an ultra-rare second addon
-            if (!keptUltraRare && secondAddonData != nullptr && 
-                playerData->CurrentLoadout.ItemAddOns.Num() >= 2 &&
-                playerData->StartingLoadout.ItemAddOns[1] == playerData->CurrentLoadout.ItemAddOns[1] &&
-                secondAddonData->Rarity >= EItemRarity::UltraRare)
-            {
-                keptUltraRare = true;
-            }
-
-            if (keptUltraRare)
-            {
-                // 0x48 (72) corresponds to DBDCamperScore_KeepUltraRare based on IDA
-                if (dbdGameInstance->GameEventTracker != nullptr)
-                {
-                    dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDCamperScore_KeepUltraRare, 1.0f, this);
-                }
-            }
-        }
+    if (keptUltraRare)
+    {
+        // 0x48 (72) corresponds to DBDCamperScore_KeepUltraRare based on IDA
+        dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDCamperScore_KeepUltraRare, 1.0f, this);
     }
 }
 
@@ -994,27 +946,22 @@ void ADBDPlayerState::Multicast_SetInParadise_Implementation(bool killed)
 // starts at line 665
 void ADBDPlayerState::UpdateOngoingScores()
 {
-    // Check if the array has any elements before iterating
-    if (this->_ongoingScoreEvents.Num() > 0)
+    // Iterate through the _ongoingScoreEvents array and update elapsed time.
+    for (FOngoingScoreData& scoreData : this->_ongoingScoreEvents)
     {
-        // The disassembly iterates through the _ongoingScoreEvents array.
-        // It updates a float value at offset 4 of FOngoingScoreData by adding 0.25f.        
-        for (FOngoingScoreData& scoreData : this->_ongoingScoreEvents)
-        {
-            // Increase the elapsed time by the timer tick rate (0.25 seconds)
-            scoreData.TimeSinceScore += 0.25f;
+        // Increase the elapsed time by the timer tick rate (0.25 seconds)
+        scoreData.TimeSinceScore += 0.25f;
 
-            // If the elapsed time has reached or exceeded the target time, apply the score
-            if (scoreData.TimeSinceScore >= scoreData.ApplyScoreTimeout)
+        // If the elapsed time has reached or exceeded the target time, apply the score
+        if (scoreData.TimeSinceScore >= scoreData.ApplyScoreTimeout)
+        {
+            // Ensure the GameInstance is valid and is a UDBDGameInstance
+            UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+            if (IsValid(dbdGameInstance) == true)
             {
-                // Ensure the GameInstance is valid and is a UDBDGameInstance
-                UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-                if (IsValid(dbdGameInstance) == true)
-                {
-                    // Apply the score event authoritatively
-                    // The third parameter 'true' indicates it should redirect to the Game Event System.
-                    this->Authority_ApplyScoreEvent(scoreData.ScoreType, scoreData.AccumulatedPercent, true);
-                }
+                // Apply the score event authoritatively
+                // The third parameter 'true' indicates it should redirect to the Game Event System.
+                this->Authority_ApplyScoreEvent(scoreData.ScoreType, scoreData.AccumulatedPercent, true);
             }
         }
     }
@@ -1043,7 +990,7 @@ void ADBDPlayerState::Multicast_ScoreEvent_Implementation(FScoreEvent scoreEvent
         // 1. Log the score event internally for the PlayerState
         // The disassembly shows finding/emplacing an entry in the _scoreEvents map
         FScoreEventArray& eventArray = this->_scoreEvents.FindOrAdd(scoreValue->ID);
-        eventArray.Add(scoreEvent);
+        eventArray.Array.Add(scoreEvent);
 
         // 2. Update cached game stats and thresholds
         this->UpdateGameStatsWithEvent(this->_cachedUserGameStats, scoreEvent);
@@ -1055,39 +1002,34 @@ void ADBDPlayerState::Multicast_ScoreEvent_Implementation(FScoreEvent scoreEvent
         // 3. Handle Analytics and Progress
         AController* controller = Cast<AController>(this->GetOwner());
         
-        if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && controller->IsLocalController() == true)
+        if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true && controller->IsLocalController() == true)
         {
-            // Check if the controlled pawn is valid and not pending kill
-            APawn* pawn = controller->GetPawn();
-            if (pawn != nullptr && IsValid(pawn))
-            {
-                // Update or Create Analytics data for this score type
-                FScoreAnalytics& analytics = this->_playerScoreAnalyticsData.FindOrAdd(scoreEvent.ScoreType);
-                
-                // If it was a new entry, the disassembly shows a complex block initializing 
-                // ClientId, MatchId (SessionId), and PlatformName.
-                if (analytics.ScoreCount == 0)
-                {
-                    analytics.ScoreCategory = scoreEvent.ScoreType;
-                    
-                    ADBDGameState* gameState = dbdGameInstance->GetGameState();
-                    if (IsValid(gameState) == true && gameState->IsActorBeingDestroyed() == false)
-                    {
-                        analytics.MatchId = gameState->_sessionId.ToString();
-                    }
-                    else
-                    {
-                        analytics.MatchId = TEXT("None");
-                    }
+            // Update or Create Analytics data for this score type
+            FScoreAnalytics& analytics = this->_playerScoreAnalyticsData.FindOrAdd(scoreEvent.ScoreType);
 
-                    analytics.ClientId = IOnlinePresencePlugin::Get().GetPlatformAccountId();
-                    analytics.Platform = UDBDAnalytics::GetPlatformName();
+            // If it was a new entry, the disassembly shows a complex block initializing
+            // ClientId, MatchId (SessionId), and PlatformName.
+            if (analytics.ScoreCount == 0)
+            {
+                analytics.ScoreCategory = scoreEvent.ScoreType;
+                
+                ADBDGameState* gameState = dbdGameInstance->GetGameState();
+                if (IsValid(gameState) == true && gameState->IsActorBeingDestroyed() == false && IsValid(gameState) == true)
+                {
+                    analytics.MatchID = gameState->_sessionId.ToString();
+                }
+                else
+                {
+                    analytics.MatchID = TEXT("None");
                 }
 
-                // Increment counts and experience for analytics
-                analytics.ScoreCount++;
-                analytics.ScoreExperience += experienceAwarded;
+                analytics.ClientId = IOnlinePresencePlugin::Get().GetPlatformAccountId();
+                analytics.Platform = UDBDAnalytics::GetPlatformName();
             }
+
+            // Increment counts and experience for analytics
+            analytics.ScoreCount++;
+            analytics.ScoreExperience += experienceAwarded;
         }
 
         // 4. Calculate UI Progress and handle thresholds
@@ -1098,11 +1040,7 @@ void ADBDPlayerState::Multicast_ScoreEvent_Implementation(FScoreEvent scoreEvent
             // Create a temporary copy to check against current category experience
             FUserGameStats tempStats = this->_cachedUserGameStats;
             
-            int32 currentCategoryExp = 0;
-            if (tempStats._experiences.Contains(scoreValue->Category))
-            {
-                currentCategoryExp = tempStats._experiences[scoreValue->Category];
-            }
+            int32 currentCategoryExp = tempStats._experiences[scoreValue->Category];
 
             progress = static_cast<float>(currentCategoryExp) / skullThreshold;
             
@@ -1121,8 +1059,7 @@ void ADBDPlayerState::Multicast_ScoreEvent_Implementation(FScoreEvent scoreEvent
         }
 
         // 5. Broadcast the event to the UI and other listeners
-        // The disassembly converts display text to string and uses literal string conversion
-        FString displayString = UKismetSystemLibrary::MakeLiteralString(scoreValue->DisplayName.ToString());
+        FString displayString = scoreValue->DisplayName.ToString();
         
         this->_scoreEventDelegate.Broadcast(
             scoreValue->Category,
@@ -1195,10 +1132,7 @@ void ADBDPlayerState::AuthorityFireGameplayEvent(EDBDScoreTypes playerGameplayEv
 void ADBDPlayerState::Multicast_FireGameplayEvent_Implementation(EDBDScoreTypes playerGameplayEventType, float amount, AActor* effector, AActor* target)
 {
     // Ensure the event delegate is broadcasted to all bound listeners
-    if (this->OnPlayerGameplayEvent.IsBound())
-    {
-        this->OnPlayerGameplayEvent.Broadcast(playerGameplayEventType, amount, effector, target);
-    }
+    this->OnPlayerGameplayEvent.Broadcast(playerGameplayEventType, amount, effector, target);
 
     // Add the event to the recent gameplay events tracker
     this->_recentGameplayEvents.AddGameplayEvent(playerGameplayEventType);
@@ -1272,86 +1206,77 @@ void ADBDPlayerState::Authority_ApplyScoreEvent(EDBDScoreTypes scoreType, float 
                 AActor* effectorPawn = nullptr;
                 
                 AController* controller = Cast<AController>(this->GetOwner());
-                if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false)
+                if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
                 {
                     effectorPawn = controller->GetPawn();
                 }
                 
-                if (dbdGameInstance->GameEventTracker != nullptr)
-                {
-                    dbdGameInstance->GameEventTracker->FireGameEvent(scoreType, percentToAward, effectorPawn, nullptr);
-                }
+                dbdGameInstance->GameEventTracker->FireGameEvent(scoreType, percentToAward, effectorPawn, nullptr);
             }
             else
             {
-                if (dbdGameInstance->DesignTunables != nullptr)
+                FScoreValue* scoreValue = dbdGameInstance->DesignTunables->GetScoreValue(scoreType);
+                if (scoreValue != nullptr)
                 {
-                    FScoreValue* scoreValue = dbdGameInstance->DesignTunables->GetScoreValue(scoreType);
-                    if (scoreValue != nullptr)
+                    float perkScoreModifier = this->GetPerkScoreModifier(scoreValue);
+                    float baseExperience = static_cast<float>(scoreValue->ExperienceValue) * percentToAward;
+                    float experienceToAward = perkScoreModifier * baseExperience;
+
+                    int32 eventCount = 0;
+                    FScoreEventArray* eventArray = this->_scoreEvents.Find(scoreValue->ID);
+                    if (eventArray != nullptr)
                     {
-                        float perkScoreModifier = this->GetPerkScoreModifier(scoreValue);
-                        float baseExperience = static_cast<float>(scoreValue->ExperienceValue) * percentToAward;
-                        float experienceToAward = perkScoreModifier * baseExperience;
-                        
-                        int32 eventCount = 0;
-                        FScoreEventArray* eventArray = this->_scoreEvents.Find(scoreValue->ID);
+                        eventCount = eventArray->Array.Num();
+                    }
+
+                    if (scoreValue->ExperienceDepreciationCurve != nullptr)
+                    {
+                        float depreciationMultiplier = scoreValue->ExperienceDepreciationCurve->GetFloatValue(static_cast<float>(eventCount + 1));
+                        experienceToAward = experienceToAward * depreciationMultiplier;
+                    }
+
+                    if (scoreValue->MaxExperienceValue > 0)
+                    {
+                        float totalExperienceForCategory = 0.0f;
                         if (eventArray != nullptr)
                         {
-                            eventCount = eventArray->Array.Num();
+                            for (int32 i = 0; i < eventArray->Array.Num(); i++)
+                            {
+                                totalExperienceForCategory = totalExperienceForCategory + eventArray->Array[i].ExperienceAwarded;
+                            }
                         }
                         
-                        if (scoreValue->ExperienceDepreciationCurve != nullptr)
+                        float maxExperience = static_cast<float>(scoreValue->MaxExperienceValue);
+                        if (totalExperienceForCategory >= maxExperience)
                         {
-                            float depreciationMultiplier = scoreValue->ExperienceDepreciationCurve->GetFloatValue(static_cast<float>(eventCount + 1));
-                            experienceToAward = experienceToAward * depreciationMultiplier;
+                            experienceToAward = 0.0f;
                         }
-                        
-                        if (scoreValue->MaxExperienceValue > 0)
+                        else if ((totalExperienceForCategory + experienceToAward) >= maxExperience)
                         {
-                            float totalExperienceForCategory = 0.0f;
-                            if (eventArray != nullptr)
-                            {
-                                for (int32 i = 0; i < eventArray->ScoreEvents.Num(); i++)
-                                {
-                                    totalExperienceForCategory = totalExperienceForCategory + eventArray->Array[i].ExperienceAwarded;
-                                }
-                            }
-                            
-                            float maxExperience = static_cast<float>(scoreValue->MaxExperienceValue);
-                            if (totalExperienceForCategory >= maxExperience)
-                            {
-                                experienceToAward = 0.0f;
-                            }
-                            else if ((totalExperienceForCategory + experienceToAward) >= maxExperience)
-                            {
-                                experienceToAward = maxExperience - totalExperienceForCategory;
-                            }
+                            experienceToAward = maxExperience - totalExperienceForCategory;
                         }
-                        
-                        float offeringsModifier = dbdGameInstance->GetOfferingsScoreModification(scoreValue, this->PlayerId, this->GameRole);
-                        float perkBonusModifier = this->GetPerkBonusScoreModifier(scoreValue);
-                        
-                        float totalBonusModifier = offeringsModifier + perkBonusModifier + 1.0f;
-                        float finalScore = totalBonusModifier * experienceToAward;
-                        
-                        static IConsoleVariable* CVarDisplayScoreText = IConsoleManager::Get().FindConsoleVariable(TEXT("DBD.ShowDebugScore"));
-                        if (CVarDisplayScoreText != nullptr && CVarDisplayScoreText->GetFloat() != 0.0f)
-                        {
-                            FString scoreTypeString = Enum::ToString(scoreType);
-                            FString displayString = scoreValue->DisplayName.ToString();
-                            FString debugMessage = FString::Printf(TEXT("Score Event: %s Display String: %s Experience Value: %f"), *scoreTypeString, *displayString, finalScore);
-                            
-                            if (GEngine != nullptr)
-                            {
-                                GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, debugMessage);
-                            }
-                        }
-                        
-                        this->Score = this->Score + finalScore;
-                        
-                        FScoreEvent scoreEvent(scoreType, experienceToAward, totalBonusModifier);
-                        this->Multicast_ScoreEvent(scoreEvent);
                     }
+
+                    float offeringsModifier = dbdGameInstance->GetOfferingsScoreModification(scoreValue, this->PlayerId, this->GameRole);
+                    float perkBonusModifier = this->GetPerkBonusScoreModifier(scoreValue);
+
+                    float totalBonusModifier = offeringsModifier + perkBonusModifier + 1.0f;
+                    float finalScore = totalBonusModifier * experienceToAward;
+
+                    static IConsoleVariable* CVarDisplayScoreText = IConsoleManager::Get().FindConsoleVariable(TEXT("DBD.ShowDebugScore"));
+                    if (CVarDisplayScoreText->GetFloat() != 0.0f)
+                    {
+                        FString scoreTypeString = Enum::ToString(scoreType);
+                        FString displayString = scoreValue->DisplayName.ToString();
+                        FString debugMessage = FString::Printf(TEXT("Score Event: %s Display String: %s Experience Value: %f"), *displayString, *scoreTypeString, finalScore);
+                        
+                        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, debugMessage);
+                    }
+
+                    this->Score = this->Score + finalScore;
+
+                    FScoreEvent scoreEvent(scoreType, experienceToAward, totalBonusModifier);
+                    this->Multicast_ScoreEvent(scoreEvent);
                 }
             }
         }
@@ -1380,7 +1305,7 @@ void ADBDPlayerState::FireActiveStatusViewEvent(FName statusViewID, FName unique
 // starts at line 960
 void ADBDPlayerState::SetSkillCheckInteractionData_Implementation(FSkillCheckInteractionData skillCheckInteraction)
 {
-    this->Multicast_SetSkillCheckInteractionData(this, skillCheckInteraction);
+    this->Multicast_SetSkillCheckInteractionData(skillCheckInteraction);
 }
 
 // starts at line 970
@@ -1406,64 +1331,60 @@ void ADBDPlayerState::CalcGameStatsThresholds(FUserGameStats& stats) const
 {
     // Verify we have a DBDGameInstance
     UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-    
-    if (IsValid(dbdGameInstance) === true)
+
+    if (IsValid(dbdGameInstance) == true)
     {
         // Only perform calculation if the role is Survivor (Escaped check implies they were a camper)
         if (this->GameRole == EPlayerRole::VE_Camper)
         {
             float totalExperience = 0.0f;
             UDBDDesignTunables* tunables = dbdGameInstance->DesignTunables;
-            
-            if (tunables != nullptr)
+
+            float threshold = tunables->GetTunableValue(TunableValues::SCORE_TO_SKULLREWARD_THRESHOLD, false);
+
+            // Iterate through all experience categories using the provided stats TMap
+            for (const TPair<EDBDScoreCategory, int32>& experiencePair : stats._experiences)
             {
-                float threshold = tunables->GetTunableValue(TunableValues::SCORE_TO_SKULLREWARD_THRESHOLD, false);
-                
-                // Iterate through all experience categories using the provided stats TMap
-                for (const TPair<EDBDScoreCategory, int32>& experiencePair : stats._experiences)
+                int32 categoryExp = experiencePair.Value;
+
+                // Clamp the experience value between 0 and the threshold
+                if (categoryExp < 0)
                 {
-                    int32 categoryExp = experiencePair.Value;
-                    
-                    // Clamp the experience value between 0 and the threshold
-                    if (categoryExp < 0)
-                    {
-                        categoryExp = 0;
-                    }
-                    else if (categoryExp > static_cast<int32>(threshold))
-                    {
-                        categoryExp = static_cast<int32>(threshold);
-                    }
-                    
-                    totalExperience += static_cast<float>(categoryExp);
+                    categoryExp = 0;
+                }
+                else if (categoryExp > static_cast<int32>(threshold))
+                {
+                    categoryExp = static_cast<int32>(threshold);
                 }
 
-                stats.Skulls = -1;
+                totalExperience += static_cast<float>(categoryExp);
+            }
 
-                // The disassembly iterates over an array starting at offset 0x50 from dbdGameInstance+0xF0.
-                // This implies a lookup inside the DesignTunables class for skull thresholds.
-                // The array elements are floats. The count is at offset 0x58.
-                for (int32 i = 0; i < tunables->PipThresholds.Num(); ++i)
-                {
-                    // If total experience exceeds the threshold at index i, grant a skull
-                    if (totalExperience >= tunables->SkullThresholds[i])
-                    {
-                        stats.Skulls++;
-                    }
-                }
+            stats.Skulls = -1;
 
-                // Apply penalties or floor the skull count based on state
-                if (this->CanLoseSkulls() && stats.Disconnected)
+            // The disassembly iterates over an array starting at offset 0x50 from dbdGameInstance+0xF0.
+            // This implies a lookup inside the DesignTunables class for skull thresholds.
+            // The array elements are floats. The count is at offset 0x58.
+            for (int32 i = 0; i < tunables->PipThresholds.Num(); ++i)
+            {
+                // If total experience exceeds the threshold at index i, grant a skull
+                if (totalExperience >= tunables->PipThresholds[i])
                 {
-                    // Apply disconnect penalty tunable value.
-                    // The floating point math in assembly is a common pattern for FMath::RoundToInt.
-                    float penalty = tunables->GetTunableValue(TunableValues::DISCONNECT_SKULL_PENALTY, false);
-                    stats.Skulls = FMath::RoundToInt(penalty);
+                    stats.Skulls++;
                 }
-                else if (!this->CanLoseSkulls() && stats.Skulls < 0)
-                {
-                    // Ensure we don't return negative skulls if the player cannot lose them
-                    stats.Skulls = 0;
-                }
+            }
+
+            // Apply penalties or floor the skull count based on state
+            if (this->CanLoseSkulls() && stats.Disconnected)
+            {
+                // Apply disconnect penalty tunable value.
+                float penalty = tunables->GetTunableValue(TunableValues::DISCONNECT_SKULL_PENALTY, false);
+                stats.Skulls = FMath::FloorToInt(penalty);
+            }
+            else if (!this->CanLoseSkulls() && stats.Skulls < 0)
+            {
+                // Ensure we don't return negative skulls if the player cannot lose them
+                stats.Skulls = 0;
             }
         }
     }
@@ -1472,49 +1393,48 @@ void ADBDPlayerState::CalcGameStatsThresholds(FUserGameStats& stats) const
 // starts at line 1020
 void ADBDPlayerState::UpdateGameStatsWithEvent(FUserGameStats& gameStats, const FScoreEvent& event)
 {
-    // Make sure that experience to award is valid
-    if (FMath::IsNaN(event.ExperienceAwarded) == false && event.ExperienceAwarded > 0.0f)
+    // Verify GameInstance type
+    UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    if (IsValid(dbdGameInstance) == true)
     {
-        // Verify GameInstance type
-        UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-        if (IsValid(dbdGameInstance) == true)
+        // Get the maximum allowed experience per category
+        float categoryMax = dbdGameInstance->DesignTunables->GetTunableValue(TunableValues::SCORE_CATEGORY_MAX, false);
+
+        // Get the score value details for this specific event type
+        FScoreValue* scoreValue = dbdGameInstance->DesignTunables->GetScoreValue(event.ScoreType);
+
+        if (scoreValue != nullptr)
         {
-            // Get the maximum allowed experience per category
-            float categoryMax = dbdGameInstance->DesignTunables->GetTunableValue(TunableValues::SCORE_CATEGORY_MAX, false);
-            
-            // Get the score value details for this specific event type
-            FScoreValue* scoreValue = dbdGameInstance->DesignTunables->GetScoreValue(event.ScoreType);
-            
-            if (scoreValue != nullptr)
+            // Make sure that experience to award is valid
+            if (FMath::IsNaN(event.ExperienceAwarded) == false && event.ExperienceAwarded > 0.0f)
             {
                 EDBDScoreCategory category = scoreValue->Category;
-                
+
                 // Get the current experience in this category
-                int32 currentExperience = gameStats->GetExperience(category);
-                
+                int32 currentExperience = gameStats.GetExperience(category);
+
                 // Calculate the maximum possible experience using the tunable value
-                // The floating point logic is FMath::RoundToInt(categoryMax)
-                int32 maxAllowedExp = FMath::RoundToInt(categoryMax);
-                
+                int32 maxAllowedExp = FMath::FloorToInt(categoryMax);
+
                 // Calculate new experience by adding the awarded amount (clamped to the remaining allowance)
                 // The logic computes min(categoryMax - currentExperience, experienceAwarded)
                 float expToAdd = FMath::Min(categoryMax - static_cast<float>(currentExperience), event.ExperienceAwarded);
-                int32 newExperience = currentExperience + FMath::RoundToInt(expToAdd);
-                
+                int32 newExperience = currentExperience + FMath::FloorToInt(expToAdd);
+
                 // Clamp the result between 0 and maxAllowedExp
                 newExperience = FMath::Clamp(newExperience, 0, maxAllowedExp);
-                
+
                 // Set the updated experience back into the stats struct
-                gameStats->SetExperience(category, newExperience);
+                gameStats.SetExperience(category, newExperience);
 
                 // --- Calculate Bonus Experience ---
-                
+
                 // Retrieve the active bonus events from the game instance
                 // The disassembly uses offset 0x218 on UDBDGameInstance
                 const TArray<FBonusPointsEventData>& activeBonusEvents = dbdGameInstance->BonusPointsEvents;
-                
+
                 float baseExperience = static_cast<float>(newExperience);
-                
+
                 // The base event might have its own modifier (e.g. from perks/offerings).
                 // Modifier logic starts at (BonusPointModifier - 1.0) * BaseExperience.
                 float totalBonusPoints = (event.BonusPointModifier - 1.0f) * baseExperience;
@@ -1527,7 +1447,7 @@ void ADBDPlayerState::UpdateGameStatsWithEvent(FUserGameStats& gameStats, const 
 
                 // Save the calculated bonus points into the stats struct for the category
                 // The TMap Emplace/Find logic corresponds to:
-                int32 roundedBonusPoints = FMath::RoundToInt(totalBonusPoints);
+                int32 roundedBonusPoints = FMath::FloorToInt(totalBonusPoints);
                 gameStats.BonusExperience.FindOrAdd(category) = roundedBonusPoints;
             }
         }
@@ -1542,6 +1462,7 @@ void ADBDPlayerState::FullUpdateUserGameStatsCache()
     this->_cachedUserGameStats._experiences.Empty();
     this->_cachedUserGameStats.Disconnected = false;
     this->_cachedUserGameStats.FearTokens = 0;
+    this->_cachedUserGameStats.Skulls = 0;
 
     // Cast to UDBDGameInstance
     UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
@@ -1551,61 +1472,50 @@ void ADBDPlayerState::FullUpdateUserGameStatsCache()
         FUniqueNetIdRepl netIdRepl;
         netIdRepl.SetUniqueNetId(this->UniqueId.GetUniqueNetId());
 
-        UDBDPersistentData* persistentData = dbdGameInstance->_persistentData;
-        if (persistentData != nullptr)
+        FCachedPlayerScoreData* scoreCache = dbdGameInstance->_persistentData->GetPlayerScoreCache(netIdRepl);
+        if (scoreCache != nullptr)
         {
-            FCachedPlayerScoreData* scoreCache = persistentData->GetPlayerScoreCache(netIdRepl);
-            if (scoreCache != nullptr)
-            {
-                // The disassembly checks: (PlayerGameState - 6) <= 1
-                this->_cachedUserGameStats.Disconnected = (scoreCache->PlayerGameState == EGameState::VE_Disconnected || 
-                                                           scoreCache->PlayerGameState == EGameState::VE_ManuallyLeftMatch);
-            }
+            // The disassembly checks: (PlayerGameState - 6) <= 1
+            this->_cachedUserGameStats.Disconnected = (scoreCache->PlayerGameState == EGameState::VE_Disconnected ||
+                                                       scoreCache->PlayerGameState == EGameState::VE_ManuallyLeftMatch);
         }
 
         // 2. Calculate Fear Tokens
         UDBDDesignTunables* tunables = dbdGameInstance->DesignTunables;
-        if (tunables != nullptr)
+        float tokensPerSeconds = tunables->GetTunableValue(TunableValues::FEAR_TOKENS_PER_X_SECONDS, false);
+
+        if (this->_cachedUserGameStats.Disconnected == false && tokensPerSeconds != 0.0f)
         {
-            float tokensPerSeconds = tunables->GetTunableValue(TunableValues::FEAR_TOKENS_PER_X_SECONDS, false);
-            
-            if (this->_cachedUserGameStats.Disconnected == false && tokensPerSeconds != 0.0f)
+            // Calculate base tokens from total activity time
+            float totalActiveTime = this->ActivityTracker->_inactiveTime + this->ActivityTracker->_activeTime;
+            int32 baseTokens = FMath::RoundToInt(totalActiveTime / tokensPerSeconds);
+
+            int32 tunableBaseTokens = static_cast<int32>(tunables->GetTunableValue(TunableValues::FEAR_TOKENS_BASE, false));
+            baseTokens += tunableBaseTokens;
+
+            // Calculate tokens lost due to stillness (inactive time)
+            float lostPerStillness = tunables->GetTunableValue(TunableValues::FEAR_TOKEN_LOST_PER_X_STILLNESS, false);
+            int32 tokensLost = FMath::FloorToInt(this->ActivityTracker->_inactiveTime / lostPerStillness);
+            if (tokensLost < 0)
             {
-                // Calculate base tokens from total activity time
-                float totalActiveTime = this->ActivityTracker->_inactiveTime + this->ActivityTracker->_activeTime;
-                int32 baseTokens = FMath::RoundToInt(totalActiveTime / tokensPerSeconds);
-                
-                int32 tunableBaseTokens = FMath::RoundToInt(tunables->GetTunableValue(TunableValues::FEAR_TOKENS_BASE, false));
-                baseTokens += tunableBaseTokens;
-
-                // Calculate tokens lost due to stillness (inactive time)
-                float lostPerStillness = tunables->GetTunableValue(TunableValues::FEAR_TOKEN_LOST_PER_X_STILLNESS, false);
-                int32 tokensLost = 0;
-                if (lostPerStillness != 0.0f)
-                {
-                    tokensLost = FMath::RoundToInt(this->ActivityTracker->_inactiveTime / lostPerStillness);
-                    if (tokensLost < 0)
-                    {
-                        tokensLost = 0;
-                    }
-                }
-
-                int32 currentTokens = baseTokens - tokensLost;
-
-                // Clamp to max tokens allowed per match
-                int32 maxTokens = FMath::RoundToInt(tunables->GetTunableValue(TunableValues::FEAR_TOKENS_MAX_PER_MATCH, false));
-                
-                if (currentTokens < 0)
-                {
-                    currentTokens = 0;
-                }
-                else if (currentTokens > maxTokens)
-                {
-                    currentTokens = maxTokens;
-                }
-
-                this->_cachedUserGameStats.FearTokens = currentTokens;
+                tokensLost = 0;
             }
+
+            int32 currentTokens = baseTokens - tokensLost;
+
+            // Clamp to max tokens allowed per match
+            int32 maxTokens = FMath::RoundToInt(tunables->GetTunableValue(TunableValues::FEAR_TOKENS_MAX_PER_MATCH, false));
+
+            if (currentTokens < 0)
+            {
+                currentTokens = 0;
+            }
+            else if (currentTokens > maxTokens)
+            {
+                currentTokens = maxTokens;
+            }
+
+            this->_cachedUserGameStats.FearTokens = currentTokens;
         }
     }
 
@@ -1614,10 +1524,10 @@ void ADBDPlayerState::FullUpdateUserGameStatsCache()
     for (auto& scoreEventPair : this->_scoreEvents)
     {
         FScoreEventArray& eventArray = scoreEventPair.Value;
-        
+
         // Loop through each event in the array
         // The disassembly implies a property inside the value representing the array
-        for (const FScoreEvent& scoreEvent : eventArray.ScoreEvents)
+        for (const FScoreEvent& scoreEvent : eventArray.Array)
         {
             this->UpdateGameStatsWithEvent(this->_cachedUserGameStats, scoreEvent);
         }
@@ -1628,18 +1538,30 @@ void ADBDPlayerState::FullUpdateUserGameStatsCache()
     if (this->GameRole == EPlayerRole::VE_Slasher)
     {
         int32 totalBadgeScore = 0;
-        
+
         if (IsValid(this->BadgeEvaluator) == true)
         {
             UDBDBadgeRewardData badgeRewardData;
             this->BadgeEvaluator->Local_GetRewardedBadges(badgeRewardData);
 
-            if (badgeRewardData.PrimaryBadge != nullptr)
+            if (this->GameRole != EPlayerRole::VE_Slasher)
             {
-                totalBadgeScore = badgeRewardData.PrimaryBadge->PipsToAward; 
-            }            
+                if (badgeRewardData.PrimaryBadge != nullptr)
+                {
+                    totalBadgeScore += badgeRewardData.PrimaryBadge->PipsToAward;
+                }
+
+                if (badgeRewardData.SecondaryBadge != nullptr)
+                {
+                    totalBadgeScore += badgeRewardData.SecondaryBadge->PipsToAward;
+                }
+            }
+            else if (badgeRewardData.PrimaryBadge != nullptr)
+            {
+                totalBadgeScore = badgeRewardData.PrimaryBadge->PipsToAward;
+            }
         }
-        
+
         this->_cachedUserGameStats.Skulls = totalBadgeScore;
     }
 
@@ -1669,34 +1591,30 @@ bool ADBDPlayerState::CanLoseSkulls() const
 // starts at line 1136
 void ADBDPlayerState::LogScoreEvents() const
 {
-    // Check if there are any score events to log
-    if (this->_scoreEvents.Num() > 0)
+    // Iterate through all tracked score events
+    // The disassembly shows iterating a TMap (this->_scoreEvents)
+    for (const auto& scoreEventPair : this->_scoreEvents)
     {
-        // Iterate through all tracked score events
-        // The disassembly shows iterating a TMap (this->_scoreEvents)
-        for (const auto& scoreEventPair : this->_scoreEvents)
-        {
-            const FScoreEventArray& eventArray = scoreEventPair.Value;
-            
-            // Loop through each event in the array
-            for (const FScoreEvent& scoreEvent : eventArray.ScoreEvents)
-            {
-                // Verify GameInstance type
-                UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-                if (IsValid(dbdGameInstance) == true)
-                {
-                    // Check if the player has persistent data. We create a temporary UniqueNetId to do this.
-                    FUniqueNetIdRepl netIdRepl;
-                    netIdRepl.SetUniqueNetId(this->UniqueId.GetUniqueNetId());
+        const FScoreEventArray& eventArray = scoreEventPair.Value;
 
-                    FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(netIdRepl);
-                    
-                    // Only log if the player has valid persistent data
-                    if (playerData != nullptr)
-                    {
-                        // Check verbosity level against 5 (Log)
-                        UE_LOG(LogGameFlow, Log, TEXT("Logging Player Score Event: %i Experience Value: %f"), static_cast<int32>(scoreEvent.ScoreType), scoreEvent.ExperienceAwarded);
-                    }
+        // Loop through each event in the array
+        for (const FScoreEvent& scoreEvent : eventArray.Array)
+        {
+            // Verify GameInstance type
+            UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+            if (IsValid(dbdGameInstance) == true)
+            {
+                // Check if the player has persistent data. We create a temporary UniqueNetId to do this.
+                FUniqueNetIdRepl netIdRepl;
+                netIdRepl.SetUniqueNetId(this->UniqueId.GetUniqueNetId());
+
+                FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(netIdRepl);
+
+                // Only log if the player has valid persistent data
+                if (playerData != nullptr)
+                {
+                    // Check verbosity level against 5 (Log)
+                    UE_LOG(LogGameFlow, Log, TEXT("Logging Player Score Event: %i Experience Value: %f"), static_cast<int32>(scoreEvent.ScoreType), scoreEvent.ExperienceAwarded);
                 }
             }
         }
@@ -1716,16 +1634,11 @@ void ADBDPlayerState::FlushScoreEvents()
     this->_scoreEvents.Empty();
 
     // The disassembly shows retrieving the GameMode from the World
-    UWorld* world = this->GetWorld();
-    if (world != nullptr)
+    ADBDGameMode* dbdGameMode = Cast<ADBDGameMode>(this->GetWorld()->GetAuthGameMode());
+    if (IsValid(dbdGameMode) == true && !dbdGameMode->IsActorBeingDestroyed() && IsValid(dbdGameMode) == true)
     {
-        // Verify the GameMode is a UDBDGameMode
-        ADBDGameMode* dbdGameMode = Cast<ADBDGameMode>(world->GetAuthGameMode());
-        if (IsValid(dbdGameMode) == true && !dbdGameMode->IsActorBeingDestroyed())
-        {
-            // Clear killer goal points on the GameMode
-            dbdGameMode->ClearKillerGoalPoints();
-        }
+        // Clear killer goal points on the GameMode
+        dbdGameMode->ClearKillerGoalPoints();
     }
 
     // Rebuild the user game stats cache
@@ -1755,24 +1668,19 @@ void ADBDPlayerState::Local_SetAsLeftMatch()
     UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
     if (IsValid(dbdGameInstance) == true)
     {
-        // Check if the unique net id is valid
-        // The disassembly checks a pointer at 0x3E0, which maps to UniqueId.UniqueNetId.Object
-        if (this->UniqueId.GetUniqueNetId().IsValid())
-        {
-            // Get the hex encoded string of the player's unique net ID
-            FString netIdString = this->UniqueId.GetUniqueNetId()->GetHexEncodedString();
+        // Get the hex encoded string of the player's unique net ID
+        FString netIdString = this->UniqueId.GetUniqueNetId()->GetHexEncodedString();
 
-            // Fetch the cached player score using the string ID
-            FCachedPlayerScoreData* scoreCache = dbdGameInstance->_persistentData->GetPlayerScoreCache(netIdString);
-            
-            if (scoreCache != nullptr)
-            {
-                // Force the cached state to manually left match
-                scoreCache->PlayerGameState = EGameState::VE_ManuallyLeftMatch;
-                
-                // Reset their cached score
-                scoreCache->PlayerScore = 0;
-            }
+        // Fetch the cached player score using the string ID
+        FCachedPlayerScoreData* scoreCache = dbdGameInstance->_persistentData->GetPlayerScoreCache(netIdString);
+
+        if (scoreCache != nullptr)
+        {
+            // Force the cached state to manually left match
+            scoreCache->PlayerGameState = EGameState::VE_ManuallyLeftMatch;
+
+            // Reset their cached score
+            scoreCache->PlayerScore = 0;
         }
     }
 
@@ -1869,12 +1777,7 @@ void ADBDPlayerState::UnregisterActiveStatusViewListener(FDelegateHandle handle)
 void ADBDPlayerState::OnRep_DisplayData()
 {
     // Broadcast that the display data has been replicated/updated.
-    // The disassembly shows template casting artifacts typical of Unreal's delegate macros, 
-    // but the core logic is simply broadcasting the delegate with the player state itself as the parameter.
-    if (this->_playerDataUpdatedDelegate.IsBound())
-    {
-        this->_playerDataUpdatedDelegate.Broadcast(this);
-    }
+    this->_playerDataUpdatedDelegate.Broadcast(this);
 }
 
 // starts at line 1285
@@ -1889,9 +1792,8 @@ void ADBDPlayerState::Client_RemoveItemFromInventory_Implementation(FName toRemo
 {
     // Ignore invalid or empty item IDs
     // The disassembly checks against global constants for "EMPTY" and "LOCKED"
-    if (toRemove != LoadoutSlotDefaultValue::EMPTY && 
-        toRemove != Assuming LoadoutSlotDefaultValue::LOCKED && 
-        toRemove != NAME_None)
+    if (toRemove != LoadoutSlotDefaultValue::EMPTY &&
+        toRemove != LoadoutSlotDefaultValue::LOCKED)
     {
         // Verify GameInstance type
         UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
@@ -1918,11 +1820,8 @@ void ADBDPlayerState::Client_RemoveItemFromInventory_Implementation(FName toRemo
                     // If it's an offering and its rarity is UltraRare (>= 4)
                     if (offeringData != nullptr && offeringData->Rarity >= EItemRarity::UltraRare) 
                     {
-                        if (dbdGameInstance->GameEventTracker != nullptr)
-                        {
-                            // 0x83 (131) corresponds to DBDPlayerScore_BurnOfferingUltraRare
-                            dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDPlayerScore_BurnOfferingUltraRare, 1.0f, this);
-                        }
+                        // 0x83 (131) corresponds to DBDPlayerScore_BurnOfferingUltraRare
+                        dbdGameInstance->GameEventTracker->FireGameflowEvent(EDBDScoreTypes::DBDPlayerScore_BurnOfferingUltraRare, 1.0f, this);
                     }
                 }
             }
@@ -1996,16 +1895,14 @@ void ADBDPlayerState::Server_SetSelectedCharacterId_Implementation(EPlayerRole f
     // Ensure the server is executing this (Role == ROLE_Authority, which is 3)
     if (this->Role == ROLE_Authority)
     {
-        // Check verbosity level for GameFlow log category (3 is Log)
-        UE_LOG(LogGameFlow, Log, TEXT("Authority_SetSelectedCharacterId: %i Player: %s"), id, *this->PlayerName);
+        UE_LOG(LogGameFlow, Warning, TEXT("Authority_SetSelectedCharacterId: %i Player: %s"), id, *this->PlayerName);
 
         // If on the server, multicast the character selection change to all clients
         this->Multicast_SetSelectedCharacterId(forRole, id, updateDisplayData);
     }
     else
     {
-        // Log a warning or info if called on a client (though the RPC mechanism should prevent this execution path normally)
-        UE_LOG(LogGameFlow, Log, TEXT("Calling Authority_SetSelectedCharacterId from client"));
+        UE_LOG(LogGameFlow, Warning, TEXT("Calling Authority_SetSelectedCharacterId from client"));
     }
 }
 
@@ -2059,10 +1956,8 @@ void ADBDPlayerState::SetSelectedCharacterIDImpl(EPlayerRole forRole, int32 id, 
 
                 // 3. Update the character if the owner is valid and local
                 AController* controller = Cast<AController>(this->GetOwner());
-                if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false)
+                if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
                 {
-                    // The virtual function check in the pseudo-code likely verifies 
-                    // if this is a local controller or if it's safe to process the update.
                     if (controller->IsLocalController())
                     {
                         // Apply the update locally
@@ -2083,7 +1978,7 @@ void ADBDPlayerState::SetSelectedCharacterIDImpl(EPlayerRole forRole, int32 id, 
 // starts at line 1435
 void ADBDPlayerState::Server_SetSelectedCharacterCustomization_Implementation(EPlayerRole forRole, int32 id, const TArray<FName>& customizationItemIds, bool updateDisplayData)
 {
-    this->Multicast_SetSelectedCharacterCustomization_Implementation(forRole, id, customizationItemIds);
+    this->Multicast_SetSelectedCharacterCustomization_Implementation(forRole, id, customizationItemIds, updateDisplayData);
 }
 
 // starts at line 1446
@@ -2153,69 +2048,63 @@ int32 ADBDPlayerState::GetCurrentCharacterID() const
 // starts at line 1477
 void ADBDPlayerState::AddDataForAnalytics(TArray<FAnalyticsEventAttribute>& OutAttr)
 {
+    // Copy the cached stats before serializing them
+    FUserGameStats UserGameStats = this->_cachedUserGameStats;
+
     // Log the base GameRole (Killer vs Survivor vs Spectator)
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("GameRole"), EnumToString(this->GameRole));
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("GameRole"), Enum::ToString(this->GameRole));
 
     // Serialize and log the general PlayerData struct
     UBHVRAnalytics::AddAttributeUStruct(OutAttr, TEXT("PlayerData"), FPlayerStateData::StaticStruct(), &this->PlayerData);
 
     // Log the "PrestigeAdjustedCharacterLevel"
     int32 adjustedLevel = this->PlayerData.CharacterLevel + (50 * this->PlayerData.PrestigeLevel);
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("PlayerData\\PrestigeAdjustedCharacterLevel_i"), adjustedLevel);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("PlayerData\\PrestigeAdjustedCharacterLevel_i"), adjustedLevel);
 
     // Serialize and log the UserGameStats struct we copied earlier
-    FUserGameStats UserGameStats = this->_cachedUserGameStats;
     UBHVRAnalytics::AddAttributeUStruct(OutAttr, TEXT("UserGameStats"), FUserGameStats::StaticStruct(), &UserGameStats);
 
     // Log primitive values directly mapped from the PlayerState
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("Score"), this->Score);
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("ExactPing"), this->ExactPing);
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("PlayerName"), this->PlayerName);
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("OldName"), this->OldName);
-    UBHVRAnalytics::AddAttribute(OutAttr, TEXT("SavedNetworkAddress"), this->SavedNetworkAddress);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("Score"), this->Score);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("ExactPing"), this->ExactPing);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("PlayerName"), this->PlayerName);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("OldName"), this->OldName);
+    UBHVRAnalytics::AddAttributes(OutAttr, TEXT("SavedNetworkAddress"), this->SavedNetworkAddress);
 
     // Handle SessionName logic (checking for "None" or "_EMPTY_")
     if (this->SessionName == "_EMPTY_")
     {
-        UBHVRAnalytics::AddAttribute(OutAttr, TEXT("SessionName"), TEXT("None"));
+        UBHVRAnalytics::AddAttributes(OutAttr, TEXT("SessionName"), TEXT("None"));
     }
     else
     {
-        UBHVRAnalytics::AddAttribute(OutAttr, TEXT("SessionName"), this->SessionName.ToString());
+        UBHVRAnalytics::AddAttributes(OutAttr, TEXT("SessionName"), this->SessionName.ToString());
     }
 
     // Default the character name to "<Observer>" in case they aren't playing
     FName characterName(TEXT("<Observer>"));
-    
+
     UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
     if (IsValid(dbdGameInstance) == true)
     {
-        int32 selectedIndex = -1;
-        
-        if (this->GameRole == EPlayerRole::VE_Camper) 
+        if (this->GameRole == EPlayerRole::VE_Camper)
         {
-            selectedIndex = this->SelectedCamperIndex;
+            characterName = dbdGameInstance->DesignTunables->GetName(this->SelectedCamperIndex);
         }
-        else if (this->GameRole == EPlayerRole::VE_Slasher) 
+        else if (this->GameRole == EPlayerRole::VE_Slasher)
         {
-            selectedIndex = this->SelectedSlasherIndex;
-        }
-
-        // If a valid index was found for an active role, fetch the character name from the tunables
-        if (selectedIndex != -1 && dbdGameInstance->DesignTunables != nullptr)
-        {
-            characterName = dbdGameInstance->DesignTunables->GetName(selectedIndex);
+            characterName = dbdGameInstance->DesignTunables->GetName(this->SelectedSlasherIndex);
         }
     }
 
     // Log the resolved character name
     if (characterName == "_EMPTY_")
     {
-        UBHVRAnalytics::AddAttribute(OutAttr, TEXT("CharacterName_sz"), TEXT("None"));
+        UBHVRAnalytics::AddAttributes(OutAttr, TEXT("CharacterName_sz"), TEXT("None"));
     }
     else
     {
-        UBHVRAnalytics::AddAttribute(OutAttr, TEXT("CharacterName_sz"), characterName.ToString());
+        UBHVRAnalytics::AddAttributes(OutAttr, TEXT("CharacterName_sz"), characterName.ToString());
     }
 
     // Finally, serialize the role-specific state data struct
@@ -2235,11 +2124,11 @@ float ADBDPlayerState::GetPerkScoreModifier(FScoreValue* ScoreVal) const
     float scoreModifier = 1.0f;
 
     AController* controller = Cast<AController>(this->GetOwner());
-    if (controller != nullptr && !controller->IsActorBeingDestroyed())
+    if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
     {
         // Verify the Pawn is a DBDPlayer
         ADBDPlayer* dbdPlayer = Cast<ADBDPlayer>(controller->GetPawn());
-        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() == false)
+        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() == false && IsValid(dbdPlayer) == true)
         {
             // Ensure the player is valid (virtual call check)
             if (dbdPlayer->IsValidImpl())
@@ -2248,39 +2137,39 @@ float ADBDPlayerState::GetPerkScoreModifier(FScoreValue* ScoreVal) const
                 UPerkManager* perkManager = dbdPlayer->GetPerkManager();
                 if (IsValid(perkManager) == true)
                 {
-                    EGameplayModifierType modifierTypeToQuery = 0;
+                    EGameplayModifierType modifierTypeToQuery = static_cast<EGameplayModifierType>(0);
 
                     // Map the ScoreCategory to the corresponding GameplayModifierType
                     switch (ScoreVal->Category)
                     {
-                        case DBD_CamperScoreCat_Objectives:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Objectives:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseObjectivePoints; // 37
                             break;
-                        case DBD_CamperScoreCat_Survival:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Survival:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseSurvivalPoints; // 38
                             break;
-                        case DBD_CamperScoreCat_Altruism:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Altruism:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseAltruismPoints; // 39
                             break;
-                        case DBD_CamperScoreCat_Boldness:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Boldness:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseBoldnessPoints; // 40
                             break;
-                        case DBD_SlasherScoreCat_Brutality:
+                        case EDBDScoreCategory::DBD_SlasherScoreCat_Brutality:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseBrutalityPoints; // 33
                             break;
-                        case DBD_SlasherScoreCat_Deviousness:
+                        case EDBDScoreCategory::DBD_SlasherScoreCat_Deviousness:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseDeviousnessPoints; // 34
                             break;
-                        case DBD_SlasherScoreCat_Hunter:
+                        case EDBDScoreCategory::DBD_SlasherScoreCat_Hunter:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseHunterPoints; // 35
                             break;
-                        case DBD_SlasherScoreCat_Sacrifice:
+                        case EDBDScoreCategory::DBD_SlasherScoreCat_Sacrifice:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseSacrificePoints; // 36
                             break;
-                        case DBD_CamperScoreCat_Untracked:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Untracked:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseUntrackedPoints; // 42
                             break;
-                        case DBD_CamperScoreCat_Streak:
+                        case EDBDScoreCategory::DBD_CamperScoreCat_Streak:
                             modifierTypeToQuery = EGameplayModifierType::VE_IncreaseStreakPoints; // 41
                             break;
                         default:
@@ -2288,14 +2177,14 @@ float ADBDPlayerState::GetPerkScoreModifier(FScoreValue* ScoreVal) const
                     }
 
                     // If a specific category modifier exists, add it to the base 1.0f multiplier
-                    if (modifierTypeToQuery != 0)
+                    if (modifierTypeToQuery != static_cast<EGameplayModifierType>(0))
                     {
                         // Filter argument '4' maps to VE_All (as seen in decompiled code)
                         scoreModifier += perkManager->GetPerkModifier(modifierTypeToQuery, EGameplayModifierSource::VE_All);
                     }
 
                     // Always add the global "All Points" modifier (0x2B / 43)
-                    scoreModifier += perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseAllPoints), EGameplayModifierSource::VE_All);
+                    scoreModifier += perkManager->GetPerkModifier(EGameplayModifierType::VE_IncreaseAllPoints, EGameplayModifierSource::VE_All);
                 }
             }
         }
@@ -2311,11 +2200,11 @@ float ADBDPlayerState::GetPerkBonusScoreModifier(FScoreValue* ScoreVal) const
 
     // Verify owner is a valid Controller
     AController* controller = Cast<AController>(this->GetOwner());
-    if (controller == true && controller->IsActorBeingDestroyed() == false)
+    if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
     {
         // Verify the Pawn is a DBDPlayer
-        ADBDPlayer* dbdPlayer = Cast<ADBDPlayer>(controller->GetCharacter());
-        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() == false)
+        ADBDPlayer* dbdPlayer = Cast<ADBDPlayer>(controller->GetPawn());
+        if (IsValid(dbdPlayer) == true && dbdPlayer->IsActorBeingDestroyed() == false && IsValid(dbdPlayer) == true)
         {
             // Ensure the player is valid (virtual call check)
             if (dbdPlayer->IsValidImpl())
@@ -2349,9 +2238,9 @@ void ADBDPlayerState::CleanLoadout()
         // It clears two specific arrays inside the FCachedPlayerScoreData map.
         FUniqueNetIdRepl netIdRepl;
         netIdRepl.SetUniqueNetId(this->UniqueId.GetUniqueNetId());
-        
+
         FString netIdString = netIdRepl.GetUniqueNetId()->GetHexEncodedString();
-        
+
         // Clear the cached score data arrays for perks
         FCachedPlayerScoreData* scoreCache = dbdGameInstance->_persistentData->GetPlayerScoreCache(netIdString);
         if (scoreCache != nullptr)
@@ -2378,30 +2267,27 @@ void ADBDPlayerState::CleanLoadout()
         FName defaultPowerId = dbdGameInstance->GetCharacterDefaultItem(currentCharacterId);
 
         // Fetch persistent data to clear loadout
-        FPlayerPersistentData* playerData = dbdPersistentData->GetPlayerPersistentData(netIdRepl);
-        if (playerData != nullptr)
+        FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(netIdRepl);
+        // Reset the power to the default power
+        playerData->CurrentLoadout.Power = defaultPowerId;
+
+        // Clear Power Add-ons (replace anything not locked/empty with empty)
+        for (int32 i = 0; i < playerData->CurrentLoadout.PowerAddOns.Num(); ++i)
         {
-            // Reset the power to the default power
-            playerData->CurrentLoadout.Power = defaultPowerId;
-
-            // Clear Power Add-ons (replace anything not locked/empty with empty)
-            for (int32 i = 0; i < playerData->CurrentLoadout.PowerAddOns.Num(); ++i)
+            FName& addOn = playerData->CurrentLoadout.PowerAddOns[i];
+            if (addOn != LoadoutSlotDefaultValue::EMPTY && addOn != LoadoutSlotDefaultValue::LOCKED)
             {
-                FName& addOn = playerData->CurrentLoadout.PowerAddOns[i];
-                if (addOn != NAME_None && addOn != LoadoutSlotDefaultValue::EMPTY && addOn != LoadoutSlotDefaultValue::LOCKED)
-                {
-                    addOn = NAME_None;
-                }
+                addOn = LoadoutSlotDefaultValue::EMPTY;
             }
+        }
 
-            // Clear Slasher Perks
-            for (int32 i = 0; i < playerData->CurrentLoadout.SlasherPerks.Num(); ++i)
+        // Clear Slasher Perks
+        for (int32 i = 0; i < playerData->CurrentLoadout.SlasherPerks.Num(); ++i)
+        {
+            FName& perk = playerData->CurrentLoadout.SlasherPerks[i];
+            if (perk != LoadoutSlotDefaultValue::EMPTY && perk != LoadoutSlotDefaultValue::LOCKED)
             {
-                FName& perk = playerData->CurrentLoadout.SlasherPerks[i];
-                if (perk != NAME_None && perk != LoadoutSlotDefaultValue::EMPTY && perk != LoadoutSlotDefaultValue::LOCKED)
-                {
-                    perk = NAME_None;
-                }
+                perk = LoadoutSlotDefaultValue::EMPTY;
             }
         }
     }
@@ -2414,23 +2300,15 @@ void ADBDPlayerState::Multicast_SetSkillCheckInteractionData_Implementation(FSki
     this->SkillCheckInteractionData = skillCheckInteraction;
 
     // Broadcast the update event, passing the IsActive state of the skill check
-    // The disassembly shows this passing the first byte of the struct (offset 0x800),
-    // which aligns with the IsActive boolean property of FSkillCheckInteractionData.
-    if (this->_skillCheckUpdatedEventDelegate.IsBound())
-    {
-        this->_skillCheckUpdatedEventDelegate.Broadcast(this->SkillCheckInteractionData.IsActive);
-    }
+    this->_skillCheckUpdatedEventDelegate.Broadcast(this->SkillCheckInteractionData.IsActive);
 }
 
 // starts at line 1668
 void ADBDPlayerState::Multicast_UpdateSkillCheckInteractionData_Implementation(float progress)
 {
     this->SkillCheckInteractionData.Progress = progress;
-    
-    if (this->_skillCheckUpdatedEventDelegate.IsBound())
-    {
-        this->_skillCheckUpdatedEventDelegate.Broadcast(true);
-    }
+
+    this->_skillCheckUpdatedEventDelegate.Broadcast(true);
 }
 
 // starts at line 1675
@@ -2444,10 +2322,8 @@ void ADBDPlayerState::SetCustomizationMesh(const FName& itemId)
         FCustomizationItemData* itemData = dbdGameInstance->DesignTunables->GetCustomizationItemData(itemId, true);
         if (itemData != nullptr)
         {
-            // Check if the item's mesh asset is loaded or resolvable.
-            // The decompiled code shows a complex series of checks resolving a TAssetPtr/FSoftObjectPath.
-            // We simplify this to checking if the soft object path is valid.
-            if (itemData->ItemMesh.IsValid() || itemData->ItemMesh.ToSoftObjectPath().IsValid())
+            // Check if the item's mesh asset is loaded or has a valid asset reference.
+            if (itemData->ItemMesh.IsValid() || itemData->ItemMesh.ToStringReference().IsValid())
             {
                 bool bReplacedExisting = false;
 
@@ -2490,14 +2366,12 @@ void ADBDPlayerState::LogCurrentLoadout()
         // Only log if the current gametype affects progression
         if (dbdGameInstance->GetCurrentGametypeAffectsProgression() == true)
         {
-            // Verify verbosity level (3 = Log)
-            UE_LOG(LogGameFlow, Log, TEXT("LogCurrentLoadout: Loadout for %s"), *this->PlayerName);
+            UE_LOG(LogGameFlow, Warning, TEXT("LogCurrentLoadout: Loadout for %s"), *this->PlayerName);
 
-            // Prepare UniqueNetId replica to lookup persistent data
-            FUniqueNetIdRepl netIdRepl;
-            netIdRepl.SetUniqueNetId(this->UniqueId.GetUniqueNetId());
+            // Copy the UniqueId replica to lookup persistent data
+            FUniqueNetIdRepl playerId = this->UniqueId;
 
-            FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(netIdRepl);
+            FPlayerPersistentData* playerData = dbdGameInstance->_persistentData->GetPlayerPersistentData(playerId);
             if (playerData != nullptr)
             {
                 // Log loadout based on role
@@ -2505,7 +2379,7 @@ void ADBDPlayerState::LogCurrentLoadout()
                 {
                     // Avoid dereferencing if array out of bounds, but the assembly implies fixed size allocations 
                     // for loadouts (Perks are at [0], [8], [16], [24] representing 4 slots).
-                    UE_LOG(LogGameFlow, Log, TEXT("LogCurrentLoadout: Item: %s Addon1: %s Addon2: %s Perk1: %s %i Perk2: %s %i Perk3: %s %i Perk4: %s %i Offering: %s"),
+                    UE_LOG(LogGameFlow, Warning, TEXT("LogCurrentLoadout: Item: %s Addon1: %s Addon2: %s Perk1: %s %i Perk2: %s %i Perk3: %s %i Perk4: %s %i Offering: %s"),
                             *playerData->CurrentLoadout.Item.ToString(),
                             *playerData->CurrentLoadout.ItemAddOns[0].ToString(),
                             *playerData->CurrentLoadout.ItemAddOns[1].ToString(),
@@ -2515,9 +2389,9 @@ void ADBDPlayerState::LogCurrentLoadout()
                             *playerData->CurrentLoadout.CamperPerks[3].ToString(), playerData->CurrentLoadout.CamperPerkLevels[3],
                             *playerData->CurrentLoadout.CamperFavor.ToString());
                 }
-                else if (playerData->GameRole == EPlayerRole::VE_Slasher) // Killer
+                else
                 {
-                    UE_LOG(LogGameFlow, Log, TEXT("LogCurrentLoadout: Power: %s Addon1: %s Addon2: %s Perk1: %s %i Perk2: %s %i Perk3: %s %i Perk4: %s %i Offering: %s"),
+                    UE_LOG(LogGameFlow, Warning, TEXT("LogCurrentLoadout: Power: %s Addon1: %s Addon2: %s Perk1: %s %i Perk2: %s %i Perk3: %s %i Perk4: %s %i Offering: %s"),
                             *playerData->CurrentLoadout.Power.ToString(),
                             *playerData->CurrentLoadout.PowerAddOns[0].ToString(),
                             *playerData->CurrentLoadout.PowerAddOns[1].ToString(),
@@ -2530,7 +2404,7 @@ void ADBDPlayerState::LogCurrentLoadout()
             }
             else
             {
-                UE_LOG(LogGameFlow, Log, TEXT("LogCurrentLoadout: Player persistent data is null."));
+                UE_LOG(LogGameFlow, Warning, TEXT("LogCurrentLoadout: Player persistent data is null."));
             }
         }
     }
@@ -2539,5 +2413,5 @@ void ADBDPlayerState::LogCurrentLoadout()
 // starts at line 1751
 bool ADBDPlayerState::HasHappened(EDBDScoreTypes gameplayEventType, float maxSecondsAgo) 
 {
-    return this->_recentGameplayEvents->HasHappened(gameplayEventType, maxSecondsAgo);
+    return this->_recentGameplayEvents.HasHappened(gameplayEventType, maxSecondsAgo);
 }

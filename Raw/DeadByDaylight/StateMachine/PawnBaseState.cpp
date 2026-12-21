@@ -3,6 +3,23 @@ PawnBaseState::PawnBaseState(const FString& name, UStateMachine* stateMachine)
     : DBDBaseState(name, stateMachine)
 { }
 
+APawn* PawnBaseState::GetPawn() const
+{
+    if (this->_stateMachine.IsValid() == true)
+    {
+        AActor* owner = this->_stateMachine->GetOwner();
+        if (owner != nullptr)
+        {
+            if (IsValid(owner) == true && owner->IsActorBeingDestroyed() == false && IsValid(owner) == true)
+            {
+                return SafeCast<APawn>(this->_stateMachine->GetOwner());
+            }
+        }
+    }
+
+    return nullptr;
+}
+
 // starts at line 26
 bool PawnBaseState::IsLocallyControlled() const
 {
