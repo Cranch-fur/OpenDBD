@@ -1,16 +1,48 @@
+// starts at line 692 in dbdplayer.h
 TArray<ACollectable*> ADBDPlayer::GetPlayerInventory() const
 {
+    // Return a copy of the player's inventory.
+    // The assembly performs a direct TArray copy (ResizeForCopy + memcpy).
+    // The 'Inventory' member is located at offset 0xC58 based on the assembly (rcx+0C58h).
     return this->Inventory;
 }
+
+// starts at line 1482 in dbdplayer.h
 float ADBDPlayer::GetMaximumMovementSpeed() const
 {
+    // Return the MaxWalkSpeed directly from the CharacterMovement component
+    // This property controls the maximum speed for ground movement
     return this->CharacterMovement->MaxWalkSpeed;
 }
+
+bool ADBDPlayer::IsPartiallyHidden() const
+{
+    return false;
+}
+
+float ADBDPlayer::GetSpeedModifier() const
+{
+    return 1.0f;
+}
+
+float ADBDPlayer::GetLuck() const
+{
+    return 0.0f;
+}
+
+TArray<UItemAddon*> ADBDPlayer::GetItemAddons() const
+{
+    return TArray<UItemAddon*>();
+}
+
+// starts at line 225
 ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<UDBDCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+    // Initialize constant loading time
     this->kLoadingTime = 2.0f;
 
+    // Movement and input flags
     this->MinFallHeight = 50.0f;
     this->AllowNavigationInput = false;
     this->AllowNavigationBackwardInput = true;
@@ -18,15 +50,18 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->PitchLimitUpper = 40.0f;
     this->PelvisHeight = 1.0f;
     this->PelvisHeightForPounceOnStandingCamper = 0.5f;
+    this->PelvisHeightForPounceOnCrouchingCamper = 0.0f;
 
     this->CameraAnchor = nullptr;
     this->CameraBoom = nullptr;
 
+    // Initialize IK Transforms to Identity (Identity Matrix/Transform)
     this->IKLeftHandTransform = FTransform::Identity;
     this->IKRightHandTransform = FTransform::Identity;
 
     this->CameraResetSpeed = 2.25f;
 
+    // Debug and State flags
     this->_smLaunched = false;
     this->_isMontageMode = false;
     this->DebugInteractionPriorityEnabled = false;
@@ -39,6 +74,8 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->DebugAutoItemInteractDuration = 0.0f;
     this->DebugAutoItemInteractPauseDelay = -1.0f;
 
+    // Initialize Yaw Input Decay with specific bit pattern/float array
+    // The ASM copies 0x18 bytes of specific float constants
     this->_emulatedYawInputDecay = 0.2f;
     this->_emulatedYawInputDecayWhenNoInput = 7.0f;
     this->_emulatedYawInputReleaseTime = 0.75f;
@@ -49,6 +86,7 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->AverageSpeedBufferTime = 0.75f;
     this->AlmostCurrentSpeedBufferTime = 0.1f;
 
+    // Initialize Carry Joint Name
     this->CarryJointName = ASlasherPlayer::CAMPER_CARRY_SOCKET;
 
     this->_pitchOffsetForInteractionPriority = 0.0f;
@@ -87,7 +125,8 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->_printServerPositionUpdateEnabled = false;
     this->_inParadise = false;
     this->_debugInteractionInZone = false;
-
+    
+    // Initialize Authoritative Movement Flags
     this->_authoritativeMovementFlags._flags = 0;
 
     this->_forcedAuthoritativeUnmoveable = false;
@@ -98,15 +137,18 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->_stamina = 1.0f;
 
     this->_wasLocallyObserved = false;
-
+    
     this->_isHeadHidden = false;
     this->_isInFirstPerson = false;
 
-    this->_screenAspectRatio = 16.0f / 9.0f;
+    // Mesh Settings
+    this->_screenAspectRatio = 16.0f / 9.0f; // 16:9 aspect ratio
     this->AutoPossessAI = EAutoPossessAI::Disabled;
 
-    this->Mesh->bOwnerNoSee = false;
+    // Bitwise operation on Mesh->Bitfield
+    this->Mesh->bReceivesDecals = false;
 
+    // Collision Settings
     this->Mesh->SetCollisionObjectType(ECC_Pawn);
     this->Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     this->Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -115,6 +157,7 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->GamePadTurnRate = 45.0f;
     this->GamePadLookUpRate = 45.0f;
 
+    // Create Default Subobjects
     this->_interactionHandler = CreateDefaultSubobject<UPlayerInteractionHandler>(TEXT("InteractionHandler"));
     this->_interactionHandler->OwningCharacter = this;
 
@@ -124,11 +167,12 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->_meatHookZoneDetector->ComponentTags.Add(FName("MeatHookZone"));
 
     this->_perkManager = CreateDefaultSubobject<UPerkManager>(TEXT("PerkManager"));
-
+    
     this->_eventListener = CreateDefaultSubobject<UPollableEventListener>(TEXT("EventListener"));
 
     this->_characterSnappingComponent = CreateDefaultSubobject<UCharacterSnappingComponent>(TEXT("SnappingComponent"));
 
+    // Item Dropoff setup
     this->_itemDropOffPosition = CreateDefaultSubobject<USceneComponent>(TEXT("ItemDropOffPosition"));
     this->_itemDropOffPosition->SetupAttachment(this->RootComponent);
 
@@ -136,11 +180,13 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
 
     this->_cameraHandlerComponent = CreateDefaultSubobject<UCameraHandlerComponent>(TEXT("CameraHandlerComponent"));
 
-    this->BlindingChargeableComponent = CreateDefaultSubobject<UChargeableComponent>(TEXT("BlindnessChargeableComponent"));
+    // Create Blindness Component (Transient = 1)
+    this->BlindingChargeableComponent = CreateDefaultSubobject<UChargeableComponent>(TEXT("BlindnessChargeableComponent"), true);
     this->BlindingChargeableComponent->ComponentTags.Add(UDBDTags::BLINDNESS);
     this->BlindingChargeableComponent->ChargeableComponentID = UDBDTags::BLINDNESS.ToString();
     this->BlindingChargeableComponent->OnInteractionEmptiedEvent.AddDynamic(this, &ADBDPlayer::OnBlindChargeEmptied);
 
+    // Initialize Shared Pointers for Events
     this->AttackMontageEvent = MakeShareable(new ConsumableEvent<EAttackType>());
     this->MontageEndEvent = MakeShareable(new PollableEvent<bool>(this->_eventListener));
     this->AttackEvent = MakeShareable(new PollableEvent<EAttackType>(this->_eventListener));
@@ -148,216 +194,288 @@ ADBDPlayer::ADBDPlayer(const FObjectInitializer& ObjectInitializer)
     this->MovementInputEvent = MakeShareable(new PollableEvent<FVector>(this->_eventListener));
     this->BlinkEvent = MakeShareable(new PollableEvent<bool>(this->_eventListener));
 
+    // Reset Loading Timer
     this->_loadingTimer.Reset(this->kLoadingTime);
 
-    if (this->_authoritativeMovementComponent && this->CharacterMovement)
-    {
-        this->_authoritativeMovementComponent->PrimaryComponentTick.AddPrerequisite(this->CharacterMovement, this->CharacterMovement->PrimaryComponentTick);
-    }
+    // Setup Tick Prerequisites
+    this->_authoritativeMovementComponent->PrimaryComponentTick.AddPrerequisite(this->CharacterMovement, this->CharacterMovement->PrimaryComponentTick);
+    this->CharacterMovement->PrimaryComponentTick.AddPrerequisite(this->_characterSnappingComponent, this->_characterSnappingComponent->PrimaryComponentTick);
 
-    if (this->_characterSnappingComponent && this->CharacterMovement)
-    {
-        this->CharacterMovement->PrimaryComponentTick.AddPrerequisite(this->_characterSnappingComponent, this->_characterSnappingComponent->PrimaryComponentTick);
-    }
-
+    // Debug Interaction Timers
     this->_debugAutoInteractPress = true;
     this->_debugAutoInteractTimer.Reset(this->DebugAutoInteractDuration);
 
     this->_debugAutoItemInteractPress = true;
     this->_debugAutoItemInteractTimer.Reset(this->DebugAutoItemInteractDuration);
 
+    // Stamina Reset
     this->_staminaRechargeRate = 0.0f;
     this->_staminaRechargeDelayTimer.Reset(0.0f);
     this->_staminaRechargeDelayTimer.Stop();
 
     this->_secondsSinceLastSave = 0.0f;
+    this->_lastSafePosition = FVector::ZeroVector;
+    this->_previousPosition = FVector::ZeroVector;
     this->_secondsSinceLastFell = 3.0f;
 
+    // Spawn Position Setup
     this->_spawnPosition = FVector(0.0f, 0.0f, 300.0f);
 
+    // Build Keys
     this->BuildInteractionKeys();
 }
+
+// starts at line 290
 void ADBDPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
+    // 1. Call the parent class implementation first
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-    DOREPLIFETIME(ADBDPlayer, _interactable);
-    DOREPLIFETIME(ADBDPlayer, _perks);
-    DOREPLIFETIME(ADBDPlayer, _statusEffects);
-    DOREPLIFETIME(ADBDPlayer, _blindnessRemainingTime);
+    // 2. Register variables for replication
+    // The macro DOREPLIFETIME expands into the static lookup and array insertion logic seen in the ASM.
+    // The condition value set in the assembly is 0, which corresponds to COND_None (Always replicate).
+    DOREPLIFETIME(ADBDPlayer, _interactable);    
+    DOREPLIFETIME(ADBDPlayer, _perks);    
+    DOREPLIFETIME(ADBDPlayer, _statusEffects);    
+    DOREPLIFETIME(ADBDPlayer, _blindnessRemainingTime);    
     DOREPLIFETIME(ADBDPlayer, _screenAspectRatio);
 }
+
+// starts at line 301
 void ADBDPlayer::PostInitializeComponents()
 {
+    // Call parent class implementation
     Super::PostInitializeComponents();
 
+    // Check if we are in a preview world (e.g. editor preview)
     if (this->IsPreviewWorld() == false)
     {
+        // Retrieve and cast the game instance to UDBDGameInstance
         UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-        if (DBDGameInstance != nullptr)
+        if (IsValid(DBDGameInstance) == true)
         {
+            // Register this player with the game instance
             DBDGameInstance->AddPlayer(this);
         }
     }
 
+    // Check if this actor has authority (Role == ROLE_Authority which is 3)
     if (this->Role == ROLE_Authority)
     {
-        if (this->Interactable != nullptr)
+        // The binary calls GetWorld() here and discards the result.
+        this->GetWorld();
+
+        // Check if an interactable class is defined
+        if (IsValid(this->Interactable) == true)
         {
+            // Setup spawn parameters
             FActorSpawnParameters SpawnParams;
             SpawnParams.Owner = this;
             SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+            // Spawn the interactable actor
             AInteractable* SpawnedInteractable = this->GetWorld()->SpawnActor<AInteractable>(this->Interactable, SpawnParams);
             this->_interactable = SpawnedInteractable;
 
-            if (this->_interactable != nullptr)
+            // If spawning was successful
+            if (this->_interactable != nullptr && IsValid(this->_interactable) == true && this->_interactable->IsActorBeingDestroyed() == false && IsValid(this->_interactable) == true)
             {
+                // Attach the interactable to this player
                 this->_interactable->AttachToActor(this, FAttachmentTransformRules::KeepRelativeTransform);
 
+                // Store the initial spawn position derived from the RootComponent
                 if (this->RootComponent != nullptr)
                 {
                     this->_spawnPosition = this->RootComponent->GetComponentLocation();
                 }
+                else
+                {
+                    this->_spawnPosition = FVector::ZeroVector;
+                }
             }
         }
 
+        // Set the actor as an autonomous proxy. 
+        // In the disassembly, this is called at the end of the Authority block regardless of spawn success.
         this->SetAutonomousProxy(true);
+
+        // Present in the binary (line 337), but not used afterwards.
+        FActorSpawnParameters SpawnParameters;
     }
 
-    if (this->CharacterMovement != nullptr)
-    {
-        this->_originalGroundFriction = this->CharacterMovement->GroundFriction;
-    }
+    // Store the original ground friction from the character movement component
+    this->_originalGroundFriction = this->CharacterMovement->GroundFriction;
 
+    // Initialize values based on tunable data.
+    // Corresponds to virtual function call at offset 0x1000 found in disassembly.
     this->InitializeTunableValues();
 
-    if (this->IsPreviewWorld() == false)
+    USkeletalMeshComponent* Mesh = this->Mesh;
+    UAnimInstance* AnimInstance = nullptr;
+    if (IsValid(Mesh) == true)
     {
-        if (this->Mesh != nullptr)
-        {
-            UAnimInstance* AnimInstance = this->Mesh->GetAnimInstance();
-            if (AnimInstance != nullptr)
-            {
-                AnimInstance->OnMontageBlendingOut.AddDynamic(this, &ADBDPlayer::OnCurrentMontageBlendingOut);
-
-                AnimInstance->OnMontageEnded.AddDynamic(this, &ADBDPlayer::OnCurrentMontageComplete);
-            }
-        }
+        AnimInstance = Mesh->GetAnimInstance();
     }
-}
-void ADBDPlayer::InitializeTunableValues()
-{
-    UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
 
-    if (DBDGameInstance == nullptr)
+    if (this->IsPreviewWorld() == true || AnimInstance == nullptr)
     {
         return;
     }
 
+    if (IsValid(AnimInstance) == false)
+    {
+        return;
+    }
+
+    // Bind to OnMontageBlendingOut (Offset 0x80 in UAnimInstance)
+    AnimInstance->OnMontageBlendingOut.AddDynamic(this, &ADBDPlayer::OnCurrentMontageBlendingOut);
+
+    // Bind to OnMontageEnded (Offset 0xA0 in UAnimInstance)
+    AnimInstance->OnMontageEnded.AddDynamic(this, &ADBDPlayer::OnCurrentMontageComplete);
+}
+
+// starts at line 353
+void ADBDPlayer::InitializeTunableValues()
+{
+    // Retrieve the GameInstance and securely cast it to the custom Dead By Daylight GameInstance class
+    UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+
+    // Check if the casted GameInstance is invalid and return early if so
+    if (IsValid(DBDGameInstance) == false)
+    {
+        return;
+    }
+
+    // Access the DesignTunables property from the game instance. 
+    // The exact property name at offset 0xF0 is unknown as the UDBDGameInstance structure was not provided.
     UDBDDesignTunables* designTunables = DBDGameInstance->DesignTunables;
 
+    // Validate that the design tunables object is valid and not pending kill
     if (IsValid(designTunables) == false)
     {
         return;
     }
 
+    // Retrieve the tunable values and apply them to the player variables and components.
+    // The 'false' parameter maps to the XOR'd r8d register ('warnIfRowMissing' boolean in GetTunableValue).
     this->_recentlyBlindedCooldown = designTunables->GetTunableValue(TunableValues::RECENTLY_BLINDED_DURATION, false);
-
+    
+    // Assign values to the BlindingChargeableComponent. 
     this->BlindingChargeableComponent->DechargeRate = designTunables->GetTunableValue(TunableValues::BLINDNESS_DECHARGE_RATE, false);
     this->BlindingChargeableComponent->DechargeDelay = designTunables->GetTunableValue(TunableValues::BLINDNESS_DECHARGE_DELAY, false);
 }
+
+// starts at line 369
 void ADBDPlayer::Destroyed()
 {
+    // Check if the current world is a preview world (e.g., character selection screen)
     if (this->IsPreviewWorld() == false)
     {
+        // Retrieve the generic GameInstance
         UGameInstance* GameInstance = this->GetGameInstance();
 
+        // Cast to the specific UDBDGameInstance
+        // The disassembly performs a manual class hierarchy check which is equivalent to Cast<>
         UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(GameInstance);
 
-        if (DBDGameInstance != nullptr)
+        if (IsValid(DBDGameInstance) == true)
         {
+            // Remove the player from the game instance logic
             DBDGameInstance->RemovePlayer(this);
         }
     }
 
+    // Call the parent Destroyed implementation
+    // Note: Disassembly explicitly calls APawn::Destroyed, bypassing ACharacter::Destroyed if it exists
     Super::Destroyed();
 
+    // Check if the network role is Authority (3 corresponds to ROLE_Authority)
     if (this->Role == ROLE_Authority)
     {
+        // Access the _interactable member (Offset 0x0DA0)
         AInteractable* Interactable = this->_interactable;
 
         if (Interactable != nullptr)
         {
-            if (Interactable->IsValidLowLevel() == true && Interactable->bActorIsBeingDestroyed == false)
+            // Check if the Interactable is valid and not currently being destroyed
+            if (IsValid(Interactable) == true && Interactable->IsActorBeingDestroyed() == false && IsValid(Interactable) == true)
             {
+                // Destroy the interactable actor
+                // Arguments: bNetForce = false, bShouldModifyLevel = true
                 this->GetWorld()->DestroyActor(Interactable, false, true);
             }
         }
     }
 
+    // Access the StateMachine member (Offset 0x0CE8)
     UStateMachine* StateMachine = this->_SM;
 
     if (StateMachine != nullptr)
     {
-        if (StateMachine->IsValidLowLevel() == true)
+        // Check if the StateMachine object is valid (GUObjectArray check)
+        if (IsValid(StateMachine) == true)
         {
+            // Stop the state machine logic
             StateMachine->Stop();
         }
     }
 }
+
+// starts at line 394
 UAnimMontage* ADBDPlayer::GetMontage(FAnimationMontageDescriptor AnimMontageID) const
 {
-    if (AnimMontageID.MontageID.IsNone())
+    // Check if the Montage ID is valid (Not None)
+    if (AnimMontageID.MontageID.IsNone() == false)
     {
-        return nullptr;
-    }
+        // Cast to UMontagePlayer; Cast checks both the pointer and class hierarchy
+        UMontagePlayer* MontagePlayerComp = Cast<UMontagePlayer>(this->_montagePlayer);
 
-    UMontagePlayer* MontagePlayerComp = this->_montagePlayer;
+        // Verify the component is valid (not pending kill)
+        if (IsValid(MontagePlayerComp) == true)
+        {
+            // Inject contextual tags (e.g. Injured, Crouching) into the descriptor
+            this->GetAnimTags(AnimMontageID.Tags);
 
-    if (MontagePlayerComp && MontagePlayerComp->IsA(UMontagePlayer::StaticClass()))
-    {
-        this->GetAnimTags(AnimMontageID.Tags);
-
-        return MontagePlayerComp->GetAnimationMontage(AnimMontageID);
+            // Retrieve the montage from the component
+            return MontagePlayerComp->GetAnimationMontage(AnimMontageID, false);
+        }
     }
 
     return nullptr;
 }
+
+// starts at line 411
 float ADBDPlayer::GetMontageLength(FAnimationMontageDescriptor AnimMontageID) const
 {
-    float Length = 0.0f;
-
     UAnimMontage* Montage = this->GetMontage(AnimMontageID);
 
-    if (Montage != nullptr && IsValid(Montage))
+    if (IsValid(Montage) == true)
     {
-        Length = Montage->CalculateSequenceLength();
+        return Montage->CalculateSequenceLength();
     }
 
-    return Length;
+    return 0.0f;
 }
+
+// starts at line 423
 FMontagePlaybackDefinition ADBDPlayer::GetMontagePlaybackDefinition(FAnimationMontageDescriptor AnimMontageID, float PlayRate, bool IsFollower)
 {
-    FMontagePlaybackDefinition Result;
-
+    // Inject contextual tags into the descriptor
     this->GetAnimTags(AnimMontageID.Tags);
 
-    Result.Descriptor = AnimMontageID;
-
-    Result.PlayRate = PlayRate;
-    Result.Follower = IsFollower;
-
-    return Result;
+    // Construct the playback definition directly from the populated descriptor
+    return FMontagePlaybackDefinition{ AnimMontageID, PlayRate, IsFollower };
 }
+
+// starts at line 429
 UAnimMontage* ADBDPlayer::PlayMontage(FAnimationMontageDescriptor animMontageID, float playRate, bool isFollower)
 {
     UMontagePlayer* LocalMontagePlayer = this->_montagePlayer;
 
     if (IsValid(LocalMontagePlayer) == true)
     {
+        // Work on a local copy so contextual tags can be appended to the descriptor
         FAnimationMontageDescriptor DescriptorToPlay = animMontageID;
-
         this->GetAnimTags(DescriptorToPlay.Tags);
 
         return LocalMontagePlayer->Play(DescriptorToPlay, playRate, isFollower);
@@ -365,6 +483,8 @@ UAnimMontage* ADBDPlayer::PlayMontage(FAnimationMontageDescriptor animMontageID,
 
     return nullptr;
 }
+
+// starts at line 442
 void ADBDPlayer::StopMontage()
 {
     UMontagePlayer* LocalMontagePlayer = this->_montagePlayer;
@@ -374,376 +494,242 @@ void ADBDPlayer::StopMontage()
         LocalMontagePlayer->Stop(-1.0f);
     }
 }
+
+// starts at line 456
 bool ADBDPlayer::IsPlayingMontage(FAnimationMontageDescriptor animMontageID) const
 {
-    UAnimMontage* Montage = this->GetMontage(animMontageID);
-
-    return this->IsPlayingMontage(Montage);
+    return this->IsPlayingMontage(this->GetMontage(animMontageID));
 }
+
+// starts at line 461
 bool ADBDPlayer::IsPlayingMontage(UAnimMontage* montage) const
 {
-    if (montage == nullptr)
+    UAnimInstance* AnimInstance = IsValid(this->Mesh) == true ? this->Mesh->GetAnimInstance() : nullptr;
+
+    if (IsValid(AnimInstance) == true && IsValid(montage) == true)
     {
-        return false;
-    }
-
-    USkeletalMeshComponent* Mesh = this->Mesh;
-
-    if (Mesh != nullptr)
-    {
-        if (Mesh->IsPendingKill() == false)
-        {
-            UAnimInstance* AnimInstance = Mesh->GetAnimInstance();
-
-            if (AnimInstance != nullptr)
-            {
-                if (AnimInstance->IsPendingKill() == false)
-                {
-                    if (montage->IsPendingKill() == false)
-                    {
-                        return AnimInstance->Montage_IsPlaying(montage);
-                    }
-                }
-            }
-        }
+        return AnimInstance->Montage_IsPlaying(montage);
     }
 
     return false;
 }
+
+USkeletalMeshComponent* ADBDPlayer::GetPawnMesh() const
+{
+    return this->Mesh;
+}
+
+// starts at line 475
 bool ADBDPlayer::IsPlayingAnyMontage() const
 {
-    USkeletalMeshComponent* Mesh = this->Mesh;
+    UAnimInstance* AnimInstance = IsValid(this->Mesh) == true ? this->Mesh->GetAnimInstance() : nullptr;
 
-    if (Mesh != nullptr)
+    if (IsValid(AnimInstance) == true)
     {
-        if (Mesh->IsPendingKill() == false)
-        {
-            UAnimInstance* AnimInstance = Mesh->GetAnimInstance();
-
-            if (AnimInstance != nullptr)
-            {
-                if (AnimInstance->IsPendingKill() == false)
-                {
-                    return AnimInstance->Montage_IsPlaying(nullptr);
-                }
-            }
-        }
+        return AnimInstance->Montage_IsPlaying(nullptr);
     }
 
     return false;
 }
+
+// starts at line 487
 UMontagePlayer* ADBDPlayer::GetMontagePlayer() const
 {
     return this->_montagePlayer;
 }
+
+// starts at line 492
 UAnimInstance* ADBDPlayer::GetAnimInstance()
 {
-    USkeletalMeshComponent* MeshComponent = this->Mesh;
-
-    if (MeshComponent != nullptr)
+    if (IsValid(this->Mesh) == true)
     {
-        if (MeshComponent->IsValidLowLevel() == true)
-        {
-            return MeshComponent->GetAnimInstance();
-        }
+        return this->Mesh->GetAnimInstance();
     }
 
     return nullptr;
 }
+
+// starts at line 512
 void ADBDPlayer::PawnClientRestart()
 {
     Super::PawnClientRestart();
-
     this->OnClientRestart();
 }
+
+// starts at line 520
 void ADBDPlayer::PossessedBy(AController* InController)
 {
     Super::PossessedBy(InController);
-
     this->AuthorityHandleOfferingsOnSpawn();
 }
+
+// starts at line 526
 void ADBDPlayer::BeginPlay()
 {
     Super::BeginPlay();
 
-    UWorld* world = this->GetWorld();
-
-    if (world != nullptr)
+    if (IsValid(this->GetWorld()) == false)
     {
-        ADBDGameState* dbdGameState = Cast<ADBDGameState>(world->GetGameState());
-
-        if (dbdGameState != nullptr)
-        {
-            dbdGameState->OnEscapeDoorActivated.AddDynamic(this, &ADBDPlayer::OnEscapeDoorActivated);
-            dbdGameState->OnLevelReadyToPlay.AddDynamic(this, &ADBDPlayer::OnLevelReadyToPlay);
-            dbdGameState->AuthorityOnAllPlayerLoaded.AddDynamic(this, &ADBDPlayer::OnAllPlayerLoaded);
-        }
+        return;
     }
 
-    if (GEngine != nullptr)
+    ADBDGameState* dbdGameState = Cast<ADBDGameState>(this->GetWorld()->GetGameState());
+    if (IsValid(dbdGameState) == true && dbdGameState->IsActorBeingDestroyed() == false && IsValid(dbdGameState) == true)
     {
-        UDBDGameUserSettings* gameUserSettings = Cast<UDBDGameUserSettings>(GEngine->GetGameUserSettings());
+        dbdGameState->OnEscapeDoorActivated.AddDynamic(this, &ADBDPlayer::OnEscapeDoorActivated);
+        dbdGameState->OnLevelReadyToPlay.AddDynamic(this, &ADBDPlayer::OnLevelReadyToPlay);
+        dbdGameState->AuthorityOnAllPlayerLoaded.AddDynamic(this, &ADBDPlayer::OnAllPlayerLoaded);
+    }
 
-        if (gameUserSettings != nullptr)
-        {
-            this->_invertLookUpAxis = gameUserSettings->GetInvertY();
-        }
+    UDBDGameUserSettings* gameUserSettings = Cast<UDBDGameUserSettings>(GEngine->GetGameUserSettings());
+    if (IsValid(gameUserSettings) == true)
+    {
+        this->_invertLookUpAxis = gameUserSettings->GetInvertY();
     }
 }
+
+// starts at line 548
 const FPlayerPersistentData* ADBDPlayer::Local_GetPlayerPersistentData() const
 {
     if (this->IsLocallyControlled())
     {
-        UGameInstance* GameInstance = this->GetGameInstance();
-
-        if (GameInstance != nullptr)
+        UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+        if (IsValid(DBDGameInstance) == true)
         {
-            UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(GameInstance);
-
-            if (DBDGameInstance != nullptr && DBDGameInstance->IsPendingKill() == false)
-            {
-                UDBDPersistentData* DataManager = DBDGameInstance->_persistentData;
-
-                if (DataManager != nullptr)
-                {
-                    return &DataManager->_localPlayerPersistentData;
-                }
-            }
+            return &DBDGameInstance->_persistentData->_localPlayerPersistentData;
         }
     }
 
     return nullptr;
 }
+
+// starts at line 564
 const FPlayerPersistentData* ADBDPlayer::GetPlayerPersistentData() const
 {
-    APlayerState* PlayerState = this->GetPlayerState();
-
-    ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(PlayerState);
-    if (!DBDPlayerState)
+    ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+    if (IsValid(DBDPlayerState) == true && DBDPlayerState->IsActorBeingDestroyed() == false && IsValid(DBDPlayerState) == true)
     {
-        return nullptr;
-    }
-
-    UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-    if (GameInstance)
-    {
-        UDBDPersistentData* PersistentDataManager = GameInstance->GetPersistentDataManager();
-
-        if (PersistentDataManager)
+        UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+        if (IsValid(DBDGameInstance) == true)
         {
-            return PersistentDataManager->GetPlayerPersistentData(DBDPlayerState->UniqueId);
+            return DBDGameInstance->_persistentData->GetPlayerPersistentData(DBDPlayerState->UniqueId);
         }
     }
 
     return nullptr;
 }
+
+// starts at line 594
 void ADBDPlayer::UpdateCustomizationMesh(const TArray<FName>& customization)
 {
-    UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    UCustomizedSkeletalMesh* meshCmp = Cast<UCustomizedSkeletalMesh>(this->GetComponentByClass(UCustomizedSkeletalMesh::StaticClass()));
 
-    if (GameInstance == nullptr)
+    if (IsValid(gameInstance) == false || IsValid(meshCmp) == false)
     {
         return;
     }
 
-    UCustomizedSkeletalMesh* CustomizedSkeletalMesh = Cast<UCustomizedSkeletalMesh>(this->GetComponentByClass(UCustomizedSkeletalMesh::StaticClass()));
-
-    if (CustomizedSkeletalMesh == nullptr)
+    for (const FName& customizationItemID : customization)
     {
-        return;
-    }
-
-    if (GameInstance->IsValidLowLevel() == false)
-    {
-        return;
-    }
-
-    if (CustomizedSkeletalMesh->IsValidLowLevel() == false)
-    {
-        return;
-    }
-
-    for (const FName& CustomizationItemID : customization)
-    {
-        UDBDDesignTunables* DesignTunables = GameInstance->DesignTunables;
-
-        if (DesignTunables != nullptr)
+        FCustomizationItemData* itemData = gameInstance->DesignTunables->GetCustomizationItemData(customizationItemID, true);
+        if (itemData != nullptr && (itemData->ItemMesh.IsValid() == true || itemData->ItemMesh.ToStringReference().IsValid() == true))
         {
-            FCustomizationItemData* ItemData = DesignTunables->GetCustomizationItemData(CustomizationItemID, true);
-
-            if (ItemData != nullptr)
-            {
-                bool bIsAssetValid = false;
-
-                if (ItemData->ItemMesh.IsValid())
-                {
-                    bIsAssetValid = true;
-                }
-                else
-                {
-                    if (ItemData->ItemMesh.ToStringReference().ResolveObject() != nullptr)
-                    {
-                        bIsAssetValid = true;
-                    }
-                }
-
-                if (bIsAssetValid == true)
-                {
-                    CustomizedSkeletalMesh->SwitchMesh(ItemData->Category, CustomizationItemID, true);
-                }
-            }
+            meshCmp->SwitchMesh(itemData->PartCategory, customizationItemID, true);
         }
     }
 }
+
+// starts at line 611
 void ADBDPlayer::UpdateCustomizationMesh()
 {
-    ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-    if (DBDPlayerState == nullptr)
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+    if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
     {
-        return;
+        this->UpdateCustomizationMesh(dbdPlayerState->PlayerData.CustomizationMesh);
     }
-
-    if (DBDPlayerState->IsValidLowLevel() == false)
-    {
-        return;
-    }
-
-    if (DBDPlayerState->IsActorBeingDestroyed() == true)
-    {
-        return;
-    }
-
-    this->UpdateCustomizationMesh(DBDPlayerState->PlayerData.CustomizationMesh);
 }
+
+// starts at line 619
 ACollectable* ADBDPlayer::SpawnCollectedItem(FName ItemID)
 {
     UE_LOG(GameFlow, Verbose, TEXT("Spawn Item: %s"), *ItemID.ToString());
 
     UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-    if (GameInstance != nullptr)
+    if (IsValid(GameInstance) == true)
     {
-        FItemData* ItemData = GameInstance->DBDDesignTunables->GetItemData(ItemID, true);
-
-        if (ItemData != nullptr)
+        FItemData* ItemData = GameInstance->DesignTunables->GetItemData(ItemID, true);
+        if (ItemData != nullptr && ItemData->ItemBlueprint.IsNull() == false)
         {
-            UClass* ItemClass = ItemData->ItemBlueprint.Get();
-            if (ItemClass == nullptr)
+            UObject* o = GameInstance->AssetLoader.SynchronousLoad(ItemData->ItemBlueprint.ToStringReference());
+            if (IsValid(o) == true)
             {
-                ItemClass = Cast<UClass>(GameInstance->StreamableManager.SynchronousLoad(ItemData->ItemBlueprint.ToSoftObjectPath()));
-            }
-
-            if (ItemClass != nullptr && IsValid(ItemClass))
-            {
-                FActorSpawnParameters SpawnParams;
-                SpawnParams.ObjectFlags |= RF_Transient;
-                SpawnParams.Owner = this;
-
-                FVector SpawnLocation;
-                FRotator SpawnRotation;
-
-                if (this->Mesh != nullptr)
-                {
-                    SpawnLocation = this->Mesh->GetSocketLocation(this->CollectableAttachPoint);
-                    SpawnRotation = this->Mesh->GetSocketRotation(this->CollectableAttachPoint);
-                }
-                else
-                {
-                    SpawnLocation = FVector::ZeroVector;
-                    SpawnRotation = FRotator::ZeroRotator;
-                }
-
-                return this->GetWorld()->SpawnActor<ACollectable>(ItemClass, SpawnLocation, SpawnRotation, SpawnParams);
+                FActorSpawnParameters SpawnInfo;
+                SpawnInfo.ObjectFlags |= RF_Transient;
+                SpawnInfo.Owner = this;
+                return this->GetWorld()->SpawnActor<ACollectable>(static_cast<UClass*>(o), this->Mesh->GetSocketLocation(this->CollectableAttachPoint), this->Mesh->GetSocketRotation(this->CollectableAttachPoint), SpawnInfo);
             }
         }
     }
 
     return nullptr;
 }
+
+// starts at line 643
 void ADBDPlayer::Local_SpawnCollectedItem(FName itemID)
 {
-    ACollectable* SpawnedItem = this->SpawnCollectedItem(itemID);
-
-    if (SpawnedItem != nullptr)
-    {
-        SpawnedItem->Local_SetCollected(this);
-    }
-
-    bool bItemFound = false;
-    for (int32 i = 0; i < this->Inventory.Num(); i++)
-    {
-        if (this->Inventory[i] == SpawnedItem)
-        {
-            bItemFound = true;
-            break;
-        }
-    }
-
-    if (!bItemFound)
-    {
-        this->Inventory.Add(SpawnedItem);
-    }
-
+    ACollectable* collectable = this->SpawnCollectedItem(itemID);
+    collectable->Local_SetCollected(this);
+    this->Inventory.AddUnique(collectable);
     this->UpdateLoadoutFromInventory();
 }
+
+// starts at line 652
 void ADBDPlayer::Authority_SpawnLoadoutPerks()
 {
     if (this->Role == ROLE_Authority)
     {
         ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-        if (dbdPlayerState != nullptr)
+        if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
         {
             UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-            if (dbdGameInstance != nullptr)
+            if (IsValid(dbdGameInstance) == true)
             {
                 FUniqueNetIdRepl uniqueNetId = dbdPlayerState->UniqueId;
-
-                UDBDPersistentData* persistentDataManager = dbdGameInstance->_persistentData;
-
-                if (persistentDataManager != nullptr)
+                FPlayerPersistentData* playerPersistentData = dbdGameInstance->_persistentData->GetPlayerPersistentData(uniqueNetId);
+                if (playerPersistentData != nullptr)
                 {
-                    FPlayerPersistentData* playerPersistentData = persistentDataManager->GetPlayerPersistentData(uniqueNetId);
-
-                    if (playerPersistentData != nullptr)
+                    if (dbdPlayerState->GameRole == EPlayerRole::VE_Camper)
                     {
-                        if (dbdPlayerState->GameRole == EPlayerRole::VE_Camper)
+                        if (playerPersistentData->CurrentLoadout.CamperPerks.Num() > 0)
                         {
-                            if (playerPersistentData->CurrentLoadout.CamperPerks.Num() > 0)
+                            for (int i = 0; i < playerPersistentData->CurrentLoadout.CamperPerks.Num(); i++)
                             {
-                                for (int i = 0; i < playerPersistentData->CurrentLoadout.CamperPerks.Num(); i++)
+                                if (i >= playerPersistentData->CurrentLoadout.CamperPerkLevels.Num())
                                 {
-                                    if (i >= playerPersistentData->CurrentLoadout.CamperPerkLevels.Num())
-                                    {
-                                        break;
-                                    }
-
-                                    FName perkId = playerPersistentData->CurrentLoadout.CamperPerks[i];
-                                    int perkLevel = playerPersistentData->CurrentLoadout.CamperPerkLevels[i];
-
-                                    this->Authority_SpawnPerk(perkId, perkLevel);
+                                    break;
                                 }
+
+                                FName perkId = playerPersistentData->CurrentLoadout.CamperPerks[i];
+                                int perkLevel = playerPersistentData->CurrentLoadout.CamperPerkLevels[i];
+                                this->Authority_SpawnPerk(perkId, perkLevel);
                             }
                         }
-                        else
+                    }
+                    else
+                    {
+                        if (playerPersistentData->CurrentLoadout.SlasherPerks.Num() > 0)
                         {
-                            if (playerPersistentData->CurrentLoadout.SlasherPerks.Num() > 0)
+                            for (int i = 0; i < playerPersistentData->CurrentLoadout.SlasherPerks.Num(); i++)
                             {
-                                for (int i = 0; i < playerPersistentData->CurrentLoadout.SlasherPerks.Num(); i++)
+                                if (i >= playerPersistentData->CurrentLoadout.SlasherPerkLevels.Num())
                                 {
-                                    if (i >= playerPersistentData->CurrentLoadout.SlasherPerkLevels.Num())
-                                    {
-                                        break;
-                                    }
-
-                                    FName perkId = playerPersistentData->CurrentLoadout.SlasherPerks[i];
-                                    int perkLevel = playerPersistentData->CurrentLoadout.SlasherPerkLevels[i];
-
-                                    this->Authority_SpawnPerk(perkId, perkLevel);
+                                    break;
                                 }
+
+                                FName perkId = playerPersistentData->CurrentLoadout.SlasherPerks[i];
+                                int perkLevel = playerPersistentData->CurrentLoadout.SlasherPerkLevels[i];
+                                this->Authority_SpawnPerk(perkId, perkLevel);
                             }
                         }
                     }
@@ -752,6 +738,8 @@ void ADBDPlayer::Authority_SpawnLoadoutPerks()
         }
     }
 }
+
+// starts at line 683
 void ADBDPlayer::Authority_SpawnPerk(FName perkID, int perkLevel)
 {
     if (this->Role == ROLE_Authority &&
@@ -759,43 +747,31 @@ void ADBDPlayer::Authority_SpawnPerk(FName perkID, int perkLevel)
         perkID != LoadoutSlotDefaultValue::EMPTY &&
         perkID != NAME_None)
     {
-        UE_LOG(LogGameFlow, Log, TEXT("Spawn Perk: %s"), *perkID.ToString());
+        UE_LOG(GameFlow, Log, TEXT("Spawn Perk: %s"), *perkID.ToString());
 
         UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-        if (dbdGameInstance != nullptr)
+        if (IsValid(dbdGameInstance) == true)
         {
-            UDBDDesignTunables* designTunables = dbdGameInstance->DesignTunables;
-
-            if (designTunables != nullptr)
+            FPerkProperties* perkData = dbdGameInstance->DesignTunables->GetPerkData(perkID, true);
+            if (perkData != nullptr && perkData->PerkBlueprint.IsNull() == false)
             {
-                FPerkProperties* perkData = designTunables->GetPerkData(perkID, true);
-
-                if (perkData != nullptr)
-                {
-                    UClass* perkClass = perkData->PerkBlueprint.LoadSynchronous();
-
-                    if (perkClass != nullptr)
-                    {
-                        UPerk* newPerk = NewObject<UPerk>(this, perkClass, NAME_None, RF_Transient, nullptr, true, nullptr);
-
-                        if (newPerk != nullptr)
-                        {
-                            newPerk->Multicast_InitializePerk(perkID, perkLevel);
-                            newPerk->RegisterComponent();
-
-                            this->AddPerk(newPerk);
-                        }
-                    }
-                }
+                UObject* o = dbdGameInstance->AssetLoader.SynchronousLoad(perkData->PerkBlueprint.ToStringReference());
+                UPerk* perk = NewObject<UPerk>(this, static_cast<UClass*>(o), NAME_None, RF_Transient, nullptr, true, nullptr);
+                perk->Multicast_InitializePerk(perkID, perkLevel);
+                perk->RegisterComponent();
+                this->AddPerk(perk);
             }
         }
     }
 }
-void ADBDPlayer::Server_SpawnPerk_Implementation(FName perkID, int64 perkLevel)
+
+// starts at line 714
+void ADBDPlayer::Server_SpawnPerk_Implementation(FName perkID, int32 perkLevel)
 {
-  this->Authority_SpawnPerk(perkID, perkLevel);
+    this->Authority_SpawnPerk(perkID, perkLevel);
 }
+
+// starts at line 730
 void ADBDPlayer::Server_RemovePerks_Implementation()
 {
     if (this->Role == ROLE_Authority)
@@ -803,35 +779,35 @@ void ADBDPlayer::Server_RemovePerks_Implementation()
         this->_perks.Empty();
     }
 }
+
+// starts at line 735
 void ADBDPlayer::Authority_RemoveStatusEffectByID(FName statusEffectId, bool bRemoveAllWithID)
 {
     if (this->Role == ROLE_Authority)
     {
         for (int i = this->_statusEffects.Num() - 1; i >= 0; i--)
         {
-            UStatusEffect* statusEffect = this->_statusEffects[i];
-
-            if (statusEffect != nullptr)
+            UStatusEffect* pStatusEffect = this->_statusEffects[i];
+            if (pStatusEffect != nullptr && pStatusEffect->ID == statusEffectId)
             {
-                if (statusEffect->ID == statusEffectId)
+                this->_statusEffects.RemoveAt(i);
+                pStatusEffect->DestroyComponent(false);
+                if (bRemoveAllWithID == false)
                 {
-                    this->_statusEffects.RemoveAt(i);
-
-                    statusEffect->DestroyComponent(false);
-
-                    if (bRemoveAllWithID == false)
-                    {
-                        return;
-                    }
+                    return;
                 }
             }
         }
     }
 }
-void ADBDPlayer::Server_RemoveStatusEffectByID_Implementation(FName StatusEffectId, bool bRemoveAllWithID)
+
+// starts at line 761
+void ADBDPlayer::Server_RemoveStatusEffectByID_Implementation(FName statusEffectId, bool bRemoveAllWithID)
 {
-    this->Authority_RemoveStatusEffectByID(StatusEffectId, bRemoveAllWithID);
+    this->Authority_RemoveStatusEffectByID(statusEffectId, bRemoveAllWithID);
 }
+
+// starts at line 777
 void ADBDPlayer::Server_RemoveStatusEffects_Implementation()
 {
     if (this->Role == ROLE_Authority)
@@ -839,183 +815,129 @@ void ADBDPlayer::Server_RemoveStatusEffects_Implementation()
         this->_statusEffects.Empty();
     }
 }
+
+// starts at line 788
 void ADBDPlayer::Server_SpawnStatusEffect_Implementation(FName statusEffectID)
 {
-    this->Authority_SpawnStatusEffect(statusEffectID, this, 0.0f, 0);
+    this->Authority_SpawnStatusEffect(statusEffectID, this, 0.0f, nullptr);
 }
+
+// starts at line 794
 UStatusEffect* ADBDPlayer::Authority_ImposeStatusEffect(FName statusEffectID, ADBDPlayer* originatingPlayer, float customParam, UGameplayModifierContainer* originatingEffect)
 {
-    if (this->Role == 3)
+    UStatusEffect* statusEffect = nullptr;
+    if (this->Role == ROLE_Authority)
     {
-        return this->Authority_SpawnStatusEffect(statusEffectID, originatingPlayer, customParam, originatingEffect);
+        statusEffect = this->Authority_SpawnStatusEffect(statusEffectID, originatingPlayer, customParam, originatingEffect);
     }
 
-    return nullptr;
+    return statusEffect;
 }
+
+// starts at line 804
 UStatusEffect* ADBDPlayer::Authority_SpawnStatusEffect(FName statusEffectId, ADBDPlayer* originatingPlayer, float customParam, UGameplayModifierContainer* originatingEffect)
 {
     if (this->Role == ROLE_Authority)
     {
-        UE_LOG(LogGameFlow, Log, TEXT("Spawn Status Effect: %s"), *statusEffectId.ToString());
+        UE_LOG(GameFlow, Log, TEXT("Spawn Status Effect: %s"), *statusEffectId.ToString());
 
         UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-        if (dbdGameInstance != nullptr)
+        if (IsValid(dbdGameInstance) == true)
         {
-            UDBDDesignTunables* designTunables = dbdGameInstance->DesignTunables;
-
-            if (designTunables != nullptr)
+            FStatusEffectProperties* statusData = dbdGameInstance->DesignTunables->GetStatusEffectData(statusEffectId);
+            if (statusData != nullptr && statusData->StatusEffectBlueprint.IsNull() == false)
             {
-                FStatusEffectProperties* statusEffectData = designTunables->GetStatusEffectData(statusEffectId);
-
-                if (statusEffectData != nullptr)
-                {
-                    UClass* effectClass = statusEffectData->StatusEffectBlueprint.LoadSynchronous();
-
-                    if (effectClass != nullptr)
-                    {
-                        UStatusEffect* newStatusEffect = NewObject<UStatusEffect>(this, effectClass, NAME_None, RF_Transient, nullptr, true, nullptr);
-
-                        if (newStatusEffect != nullptr)
-                        {
-                            newStatusEffect->RegisterComponent();
-
-                            newStatusEffect->Multicast_InitializeStatusEffect(statusEffectId, originatingPlayer, customParam, originatingEffect);
-
-                            this->AddStatusEffect(newStatusEffect);
-
-                            return newStatusEffect;
-                        }
-                    }
-                }
+                UObject* classObj = dbdGameInstance->AssetLoader.SynchronousLoad(statusData->StatusEffectBlueprint.ToStringReference());
+                UStatusEffect* statusEffect = NewObject<UStatusEffect>(this, static_cast<UClass*>(classObj), NAME_None, RF_Transient, nullptr, true, nullptr);
+                statusEffect->RegisterComponent();
+                statusEffect->Multicast_InitializeStatusEffect(statusEffectId, originatingPlayer, customParam, originatingEffect);
+                this->AddStatusEffect(statusEffect);
+                return statusEffect;
             }
         }
     }
 
     return nullptr;
 }
+
+// starts at line 828
 UStatusEffect* ADBDPlayer::Authority_ImposeDynamicStatusEffect(FName statusEffectID, ADBDPlayer* originatingPlayer, float customParam, UGameplayModifierContainer* originatingEffect)
 {
-    UStatusEffect* newStatusEffect = nullptr;
-
-    if (this->Role == 3)
+    UStatusEffect* statusEffect = nullptr;
+    if (this->Role == ROLE_Authority)
     {
-        newStatusEffect = NewObject<UStatusEffect>(this);
-
-        if (newStatusEffect != nullptr)
-        {
-            newStatusEffect->RegisterComponent();
-
-            newStatusEffect->Multicast_InitializeStatusEffect(statusEffectID, originatingPlayer, customParam, originatingEffect);
-
-            this->AddStatusEffect(newStatusEffect);
-        }
+        statusEffect = NewObject<UStatusEffect>(this);
+        statusEffect->RegisterComponent();
+        statusEffect->Multicast_InitializeStatusEffect(statusEffectID, originatingPlayer, customParam, originatingEffect);
+        this->AddStatusEffect(statusEffect);
     }
 
-    return newStatusEffect;
+    return statusEffect;
 }
+
+// starts at line 841
 void ADBDPlayer::DispatchOnPostAddonsCreation()
 {
-    TArray<UItemAddon*> LocalItemAddons;
-
-    IPerkOwnerInterface* PerkOwnerInterface = static_cast<IPerkOwnerInterface*>(this);
-    if (PerkOwnerInterface != nullptr)
+    for (UItemAddon* itemAddon : static_cast<IPerkOwnerInterface*>(this)->GetItemAddons())
     {
-        LocalItemAddons = PerkOwnerInterface->GetItemAddons();
-    }
-
-    for (int32 i = 0; i < LocalItemAddons.Num(); i++)
-    {
-        UItemAddon* CurrentAddon = LocalItemAddons[i];
-
-        ACollectable* CurrentItem = this->GetItem();
-
-        if (CurrentAddon != nullptr)
-        {
-            CurrentAddon->OnPostItemAddonsCreation(this, CurrentItem);
-        }
+        itemAddon->OnPostItemAddonsCreation(this, this->GetItem());
     }
 
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* FirstItem = this->Inventory[0];
-
-        if (FirstItem != nullptr)
+        ACollectable* item = this->Inventory[0];
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            if (FirstItem->IsValidLowLevel() == true && FirstItem->bActorIsBeingDestroyed == false)
-            {
-                FirstItem->OnPostItemAddonsCreation(this);
-            }
+            item->OnPostItemAddonsCreation(this);
         }
     }
 }
+
+// starts at line 854
 void ADBDPlayer::Authority_SpawnLoadoutItemAddons()
 {
-    if (this->Role == 3)
+    if (this->Role == ROLE_Authority)
     {
-        APlayerState* playerState = this->PlayerState;
-
-        if (playerState != nullptr)
+        ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+        if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
         {
-            ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(playerState);
-
-            if (dbdPlayerState != nullptr)
+            UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+            if (IsValid(dbdGameInstance) == true)
             {
-                UGameInstance* gameInstance = this->GetGameInstance();
-
-                if (gameInstance != nullptr)
+                FUniqueNetIdRepl uniqueNetId = dbdPlayerState->UniqueId;
+                FPlayerPersistentData* playerPersistentData = dbdGameInstance->_persistentData->GetPlayerPersistentData(uniqueNetId);
+                if (playerPersistentData != nullptr)
                 {
-                    UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(gameInstance);
-
-                    if (dbdGameInstance != nullptr)
+                    TArray<FName> addonNamesToSpawn;
+                    if (playerPersistentData->GameRole == EPlayerRole::VE_Camper)
                     {
-                        FUniqueNetIdRepl uniqueNetId = dbdPlayerState->UniqueId;
+                        addonNamesToSpawn = playerPersistentData->CurrentLoadout.ItemAddOns;
+                    }
+                    else
+                    {
+                        addonNamesToSpawn = playerPersistentData->CurrentLoadout.PowerAddOns;
+                    }
 
-                        UDBDPersistentData* persistentDataManager = dbdGameInstance->_persistentData;
+                    dbdGameInstance->GetLocalCharacterSavedProfileData();
 
-                        if (persistentDataManager != nullptr)
+                    for (FName addonName : addonNamesToSpawn)
+                    {
+                        this->Authority_SpawnItemAddon(addonName);
+
+                        if (dbdGameInstance->GetCurrentGametypeAffectsProgression() == true)
                         {
-                            FPlayerPersistentData* playerPersistentData = persistentDataManager->GetPlayerPersistentData(uniqueNetId);
-
-                            if (playerPersistentData != nullptr)
-                            {
-                                TArray<FName> addonNamesToSpawn;
-
-                                if (playerPersistentData->GameRole == EPlayerRole::VE_Camper)
-                                {
-                                    addonNamesToSpawn = playerPersistentData->CurrentLoadout.ItemAddOns;
-                                }
-                                else
-                                {
-                                    addonNamesToSpawn = playerPersistentData->CurrentLoadout.PowerAddOns;
-                                }
-
-                                dbdGameInstance->GetLocalCharacterSavedProfileData();
-
-                                if (addonNamesToSpawn.Num() > 0)
-                                {
-                                    for (int i = 0; i < addonNamesToSpawn.Num(); i++)
-                                    {
-                                        FName addonName = addonNamesToSpawn[i];
-
-                                        this->Authority_SpawnItemAddon(addonName);
-
-                                        if (dbdGameInstance->GetCurrentGametypeAffectsProgression() == true)
-                                        {
-                                            dbdPlayerState->Client_RemoveItemFromInventory(addonName, false);
-                                        }
-                                    }
-                                }
-
-                                this->DispatchOnPostAddonsCreation();
-                            }
+                            dbdPlayerState->Client_RemoveItemFromInventory(addonName, false);
                         }
                     }
+
+                    this->DispatchOnPostAddonsCreation();
                 }
             }
         }
     }
 }
+
+// starts at line 887
 void ADBDPlayer::Authority_SpawnItemAddon(FName addonID)
 {
     if (this->Role == ROLE_Authority &&
@@ -1023,140 +945,123 @@ void ADBDPlayer::Authority_SpawnItemAddon(FName addonID)
         addonID != LoadoutSlotDefaultValue::EMPTY &&
         addonID != NAME_None)
     {
-        UE_LOG(LogGameFlow, Log, TEXT("Spawn Addon: %s"), *addonID.ToString());
+        UE_LOG(GameFlow, Log, TEXT("Spawn Addon: %s"), *addonID.ToString());
 
-        UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-        if (dbdGameInstance != nullptr)
+        UDBDGameInstance* gameInstance = SafeCast<UDBDGameInstance>(this->GetGameInstance());
+        if (IsValid(gameInstance) == true)
         {
-            UDBDDesignTunables* designTunables = dbdGameInstance->DesignTunables;
-
-            if (designTunables != nullptr)
+            FItemAddonProperties* itemAddonData = gameInstance->DesignTunables->GetItemAddonData(addonID);
+            if (itemAddonData != nullptr && itemAddonData->ItemAddonBlueprint.IsNull() == false)
             {
-                FItemAddonProperties* itemAddonData = designTunables->GetItemAddonData(addonID);
-
-                if (itemAddonData != nullptr)
+                UObject* owner = nullptr;
+                if (itemAddonData->Type == EInventoryItemType::PowerAddOn)
                 {
-                    UClass* addonClass = itemAddonData->ItemAddonBlueprint.LoadSynchronous();
+                    owner = this;
+                }
+                else if (this->Inventory.Num() > 0)
+                {
+                    owner = this->Inventory[0];
+                }
 
-                    if (addonClass != nullptr)
-                    {
-                        UObject* outerObject = nullptr;
-
-                        if (itemAddonData->Type == EInventoryItemType::PowerAddOn)
-                        {
-                            outerObject = this;
-                        }
-                        else
-                        {
-                            if (this->Inventory.Num() > 0)
-                            {
-                                outerObject = this->Inventory[0];
-                            }
-                        }
-
-                        if (IsValid(outerObject) == true)
-                        {
-                            UItemAddon* newItemAddon = NewObject<UItemAddon>(outerObject, addonClass, NAME_None, RF_Transient, nullptr, true, nullptr);
-
-                            if (newItemAddon != nullptr)
-                            {
-                                newItemAddon->ID = addonID;
-                                newItemAddon->InventoryItemType = itemAddonData->Type;
-
-                                this->Authority_AddItemAddonToPlayer(newItemAddon);
-
-                                newItemAddon->RegisterComponent();
-                                newItemAddon->Multicast_InitializeItemAddon();
-                                newItemAddon->Authority_OnCollectablePickedUp(this);
-                            }
-                        }
-                    }
+                if (IsValid(owner) == true)
+                {
+                    UItemAddon* itemAddon = NewObject<UItemAddon>(owner, static_cast<UClass*>(gameInstance->AssetLoader.SynchronousLoad(itemAddonData->ItemAddonBlueprint.ToStringReference())), NAME_None, RF_Transient, nullptr, true, nullptr);
+                    itemAddon->ID = addonID;
+                    itemAddon->InventoryItemType = itemAddonData->Type;
+                    this->Authority_AddItemAddonToPlayer(itemAddon);
+                    itemAddon->RegisterComponent();
+                    itemAddon->Multicast_InitializeItemAddon();
+                    itemAddon->Authority_OnCollectablePickedUp(this);
                 }
             }
         }
     }
 }
+
+// starts at line 924
 void ADBDPlayer::Server_SpawnItem_Implementation(FName itemID)
 {
     this->SpawnCollectedItem(itemID);
 }
+
+// starts at line 934
 void ADBDPlayer::Server_SpawnItemAddon_Implementation(FName addonID)
 {
     this->Authority_SpawnItemAddon(addonID);
 }
+
+// starts at line 1002
 void ADBDPlayer::SetupStamina(float rechargeRate, float rechargeDelay)
 {
     this->_staminaRechargeRate = rechargeRate;
-
     this->_staminaRechargeDelayTimer.Reset(rechargeDelay);
-
-    UDBDUtilTimer::Stop(this->_staminaRechargeDelayTimer);
+    this->_staminaRechargeDelayTimer.Stop();
 }
+
+// starts at line 1010
 float ADBDPlayer::GetStamina() const
 {
     return this->_stamina;
 }
+
+// starts at line 1015
 void ADBDPlayer::ConsumeStamina(float stamina)
 {
     this->_stamina = FMath::Max(this->_stamina - stamina, 0.0f);
-
-    UDBDUtilTimer::Reset(this->_staminaRechargeDelayTimer);
+    this->_staminaRechargeDelayTimer.Reset();
 }
+
+// starts at line 1065
 void ADBDPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
     this->UpdatePlayerCamera();
 
-    bool bCurrentlyLocallyObserved = this->IsLocallyObserved();
-    if (bCurrentlyLocallyObserved != this->_wasLocallyObserved)
+    if (this->IsLocallyObserved() != this->_wasLocallyObserved)
     {
-        this->_wasLocallyObserved = bCurrentlyLocallyObserved;
-        this->OnLocallyObservedChanged(bCurrentlyLocallyObserved);
+        this->_wasLocallyObserved = this->IsLocallyObserved();
+        this->OnLocallyObservedChanged(this->IsLocallyObserved());
     }
 
-    if (this->CharacterMovement != nullptr && IsValid(this->CharacterMovement))
+    if (IsValid(this->CharacterMovement) == true)
     {
-        FVector CurrentVelocity = this->CharacterMovement->Velocity;
-
-        float AlphaAvg = 0.0f;
-        if (this->AverageSpeedBufferTime > 0.0f)
-        {
-            AlphaAvg = FMath::Min(DeltaSeconds / this->AverageSpeedBufferTime, 1.0f);
-        }
-        this->_averageVelocity = FMath::Lerp(this->_averageVelocity, CurrentVelocity, AlphaAvg);
-
-        float AlphaAlmost = 0.0f;
-        if (this->AlmostCurrentSpeedBufferTime > 0.0f)
-        {
-            AlphaAlmost = FMath::Min(DeltaSeconds / this->AlmostCurrentSpeedBufferTime, 1.0f);
-        }
-        this->_almostCurrentVelocity = FMath::Lerp(this->_almostCurrentVelocity, CurrentVelocity, AlphaAlmost);
+        this->_averageVelocity = FMath::Lerp(this->_averageVelocity, this->CharacterMovement->Velocity, FMath::Clamp(DeltaSeconds / this->AverageSpeedBufferTime, 0.0f, 1.0f));
+        this->_almostCurrentVelocity = FMath::Lerp(this->_almostCurrentVelocity, this->CharacterMovement->Velocity, FMath::Clamp(DeltaSeconds / this->AlmostCurrentSpeedBufferTime, 0.0f, 1.0f));
     }
 
-    if (this->_staminaRechargeDelayTimer.IsDone())
+    if (this->_staminaRechargeDelayTimer.IsDone() == true)
     {
-        this->_stamina = FMath::Min(this->_stamina + (this->_staminaRechargeRate * DeltaSeconds), 1.0f);
+        this->_stamina = FMath::Min(this->_stamina + this->_staminaRechargeRate * DeltaSeconds, 1.0f);
     }
 
     this->_staminaRechargeDelayTimer.Update(DeltaSeconds);
     this->_trapImmunityTimer.Update(DeltaSeconds);
     this->_postChaseTimer.Update(DeltaSeconds);
 
-    if (this->IsLocallyControlled())
+    if (this->IsLocallyControlled() == true)
     {
-        if (this->_emulateGamepadForMouseYaw)
+        float totalYaw = this->_yawRateInput;
+        if (this->_emulateGamepadForMouseYaw != 0)
         {
-
-            this->AddControllerYawInput(this->_emulatedYawInput * this->GamePadTurnRate * DeltaSeconds);
+            if (FMath::Abs(this->_emulatedYawInput) > this->_emulatedYawInputDeadZone)
+            {
+                totalYaw += this->_emulatedYawInput;
+                this->_emulatedYawInput = FMath::Sign(this->_emulatedYawInput) * FMath::Max(FMath::Abs(this->_emulatedYawInput) - DeltaSeconds * this->_emulatedYawInputDecay, 0.0f);
+                this->_emulatedYawInput = FMath::Sign(this->_emulatedYawInput) * FMath::Max(FMath::Abs(this->_emulatedYawInput) - this->_emulatedYawInputReleaseTimer.GetPercentTimeElapsed() * this->_emulatedYawInputDecayWhenNoInput * DeltaSeconds, 0.0f);
+                this->_emulatedYawInputReleaseTimer.Update(DeltaSeconds);
+            }
         }
         else
         {
             this->_emulatedYawInput = 0.0f;
         }
 
-        if (!this->_fastInteractInputPersistence.IsDone())
+        totalYaw = FMath::Clamp(totalYaw, -1.0f, 1.0f);
+        this->DBDAddControllerYawInput(totalYaw * this->GamePadTurnRate * DeltaSeconds, true);
+        this->_yawRateInput = 0.0f;
+
+        if (this->_fastInteractInputPersistence.IsDone() == false)
         {
             if (this->TryInteractionType(EInputInteractionType::VE_FastInteract, this))
             {
@@ -1165,311 +1070,283 @@ void ADBDPlayer::Tick(float DeltaSeconds)
             this->_fastInteractInputPersistence.Update(DeltaSeconds);
         }
 
-        if (this->_playerData->bUseItemInputPressed)
+        if (this->_playerData->_useItemInputPressed)
         {
-        }
-    }
-
-    if (this->_isMontageMode)
-    {
-        if (this->Mesh != nullptr)
-        {
-            UAnimInstance* AnimInstance = this->Mesh->GetAnimInstance();
-            if (AnimInstance && !AnimInstance->Montage_IsPlaying(nullptr))
+            if (IsValid(this->_interactionHandler->GetAvailableInteraction(EInputInteractionType::VE_ItemUse)) == true &&
+                this->_interactionHandler->GetAvailableInteraction(EInputInteractionType::VE_ItemUse)->AllowStartInteractionFromHeldInput != 0)
             {
-                this->OnMontageEndedWrapper();
+                this->TryInteractionType(EInputInteractionType::VE_ItemUse, this);
             }
         }
     }
 
-    if (this->HasAuthority())
+    if (this->_isMontageMode != 0)
     {
-        if (this->GetWorld()->HasBegunPlay())
+        UAnimInstance* AnimInstance = nullptr;
+        if (IsValid(this->Mesh) == true)
         {
-            if (this->GetWorld()->GetGameState()->MatchState == MatchState::InProgress)
-            {
-                if (!this->_loadingTimer.IsDone())
-                {
-                    this->_loadingTimer.Update(DeltaSeconds);
-                }
-
-                if (this->_loadingTimer.IsDone())
-                {
-                    this->Server_PlayerReady();
-                }
-
-                if (!this->_playerData->bLoadoutSpawned && this->Local_IsLoadoutItemLoaded())
-                {
-                    UE_LOG(GameFlow, Log, TEXT("SetLoadoutSpawned."));
-                    this->_playerData->bLoadoutSpawned = true;
-                    this->_playerData->Server_LoadoutSpawned();
-                }
-            }
+            AnimInstance = this->Mesh->GetAnimInstance();
+        }
+        if (AnimInstance->Montage_IsPlaying(nullptr) == true)
+        {
+            this->UpdateMontageMode();
         }
     }
 
-    if (!this->_smLaunched && this->_SM != nullptr)
+    if (this->GetWorld()->HasBegunPlay() == true &&
+        IsValid(this->Controller) == true && this->Controller->IsActorBeingDestroyed() == false && IsValid(this->Controller) == true &&
+        IsValid(this->GetWorld()->GetGameState()) == true && this->GetWorld()->GetGameState()->IsActorBeingDestroyed() == false && IsValid(this->GetWorld()->GetGameState()) == true &&
+        this->GetWorld()->GetGameState()->MatchState == MatchState::InProgress)
     {
-        this->StartStateMachine(this->IsLocallyControlled());
+        if (this->_loadingTimer.IsDone() == false)
+        {
+            this->_loadingTimer.Update(DeltaSeconds);
+        }
+        if (this->_loadingTimer.IsDone() == true)
+        {
+            this->Server_PlayerReady();
+        }
+        if (this->_playerData->_loadoutSpawned == false && this->Local_IsLoadoutItemLoaded() == true)
+        {
+            UE_LOG(GameFlow, Log, TEXT("SetLoadoutSpawned."));
+            this->_playerData->_loadoutSpawned = true;
+            this->_playerData->Server_LoadoutSpawned();
+        }
     }
 
-    if (this->RootComponent != nullptr)
+    if (this->_smLaunched == 0 && IsValid(this->_SM) == true)
     {
-        FVector CurrentPos = this->RootComponent->GetComponentLocation();
-        this->_previousPosition = CurrentPos;
-
-        this->SaveLastValidLocation(DeltaSeconds);
+        if (IsValid(this->Controller) == true && this->Controller->IsActorBeingDestroyed() == false && IsValid(this->Controller) == true)
+        {
+            this->StartStateMachine(this->IsLocallyControlled());
+        }
+        else if (this->Role == ROLE_SimulatedProxy)
+        {
+            this->StartStateMachine(false);
+        }
     }
 
-    float ClampedPitch = this->ClampPitch();
+    this->_frameDisplacementAsSpeed = (this->GetActorLocation() - this->_previousPosition) / DeltaSeconds;
+    this->SaveLastValidLocation(DeltaSeconds);
+    this->_previousPosition = this->GetActorLocation();
 
+    this->ClampPitch();
+    this->UpdateRTPCValues();
+
+    if (this->CharacterMovement != nullptr && Cast<UDBDCharacterMovementComponent>(this->CharacterMovement)->_allowNavigation == true)
+    {
+        this->UpdateStance();
+    }
+
+    if (this->IsLocallyControlled() == true && this->_cameraResetting != 0)
+    {
+        this->UpdateCameraReset(DeltaSeconds);
+    }
+
+    if (this->IsLocallyControlled() == true)
+    {
+        this->_playerData->Server_SetControlRotation(this->GetControlRotation());
+    }
+
+    this->UpdateStrafe();
     this->UpdateStrafeCamera(DeltaSeconds);
 
-    if (this->_crouchPressed && !this->bIsCrouched)
+    if (this->CanCrouchGameSpecific() == false)
     {
-        this->Crouch();
+        this->DBDUnCrouch();
+    }
+
+    if (this->_crouchPressed != 0 && this->bIsCrouched == false)
+    {
+        this->DBDCrouch();
     }
 
     this->_recentlyBlindedTimer.Update(DeltaSeconds);
 
-    if (this->HasAuthority())
+    if (this->HasAuthority() == true)
     {
         this->Authority_UpdateBlinded(DeltaSeconds);
 
-    }
-
-    static IConsoleVariable* CVarTestSpawnLoadout = IConsoleManager::Get().FindConsoleVariable(TEXT("dbd.TestSpawnLoadout"));
-    if (CVarTestSpawnLoadout->GetInt() != 0 && this->HasAuthority())
-    {
-        this->TestSpawnLoadout();
-    }
-}
-void ADBDPlayer::AuthorityHandleLoadoutOnSpawn()
-{
-    UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-    if (dbdGameInstance != nullptr && this->Role == ROLE_Authority)
-    {
-        APlayerState* playerState = this->PlayerState;
-
-        if (playerState != nullptr)
+        if (this->_blindingEffectors.Num() > 0)
         {
-            FUniqueNetIdRepl uniqueNetId = playerState->UniqueId;
-
-            UDBDPersistentData* persistentDataManager = dbdGameInstance->_persistentData;
-
-            if (persistentDataManager != nullptr)
+            TArray<AActor*> toDelete;
+            for (auto& pair : this->_blindingEffectors)
             {
-                FPlayerPersistentData* playerPersistentData = persistentDataManager->GetPlayerPersistentData(uniqueNetId);
-
-                if (playerPersistentData != nullptr)
+                AActor* actor = pair.Key;
+                UFlashLightComponent* flashlight = pair.Value;
+                if (IsValid(actor) == true && actor->IsActorBeingDestroyed() == false && IsValid(actor) == true &&
+                    IsValid(flashlight) == true && flashlight->IsInUse() == true)
                 {
-                    const FGamePresetData& gamePresetData = persistentDataManager._gamePersistentData.GamePresetData;
-
-                    playerPersistentData->Local_UpdateCharacterDataFromGamePreset(gamePresetData);
+                    this->Authority_AddBlindCharge(DeltaSeconds / flashlight->GetEffectiveTimeToBlindModifier(), flashlight->GetEffectiveBlindnessDuration(), actor);
                 }
+                else
+                {
+                    toDelete.Add(actor);
+                }
+            }
+            for (AActor* actor : toDelete)
+            {
+                this->_blindingEffectors.Remove(actor);
             }
         }
     }
+
+    if (CVarTestSpawnLoadout.GetValueOnGameThread() != 0 && this->HasAuthority() == true)
+    {
+        this->AuthorityHandleLoadoutOnSpawn();
+    }
 }
+
+// starts at line 1334
+void ADBDPlayer::AuthorityHandleLoadoutOnSpawn()
+{
+    UDBDGameInstance* dbdGameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    if (IsValid(dbdGameInstance) == true && this->Role == ROLE_Authority)
+    {
+        FPlayerPersistentData* playerPersistentData = dbdGameInstance->_persistentData->GetPlayerPersistentData(this->PlayerState->UniqueId);
+        if (playerPersistentData != nullptr)
+        {
+            playerPersistentData->Local_UpdateCharacterDataFromGamePreset(dbdGameInstance->_persistentData->_gamePersistentData.GamePresetData);
+        }
+    }
+}
+
+// starts at line 1347
 void ADBDPlayer::DBD_ToggleDebugInteractionInZone()
 {
     this->_debugInteractionInZone = (this->_debugInteractionInZone == false);
 }
+
+// starts at line 1352
 void ADBDPlayer::DBD_DebugStartInteraction()
 {
     if (this->IsLocallyControlled() == true)
     {
         this->TryInteractionType(EInputInteractionType::VE_Interact, this);
-
-        if (this->_playerData != nullptr)
-        {
-            this->_playerData->_interactionInputPressed = true;
-        }
-
+        this->_playerData->_interactionInputPressed = true;
         this->Server_SendInteractionInput(true);
     }
 }
+
+// starts at line 1360
 void ADBDPlayer::UpdateRTPCValues()
 {
-    if (this->IsLocallyObserved())
+    if (this->IsLocallyObserved() == true)
     {
-        FRotator ControlRotation = FRotator::ZeroRotator;
-
-        if (this->IsLocallyControlled() || this->Role == ROLE_Authority)
+        FRotator rotation;
+        if (this->IsLocallyControlled() == true || this->HasAuthority() == true)
         {
-            ControlRotation = this->GetControlRotation();
+            rotation = this->GetControlRotation();
         }
         else
         {
-            if (this->_playerData != nullptr)
-            {
-                ControlRotation = this->_playerData._controlRotation;
-            }
+            rotation = this->_playerData->_controlRotation._value;
         }
 
-        ControlRotation.Normalize();
-
-        float ListenerAngleValue = (float)((int)((ControlRotation.Yaw * 2.0f) - 0.5f) >> 1);
-
-        FAkAudioDevice* AudioDevice = FAkAudioDevice::Get();
-        if (AudioDevice != nullptr)
-        {
-            AudioDevice->SetRTPCValue(TEXT("AudioRTPC_Listener_Angle_Absolute"), ListenerAngleValue, 0, nullptr);
-        }
-
+        rotation.Normalize();
+        FAkAudioDevice::Get()->SetRTPCValue(TEXT("AudioRTPC_Listener_Angle_Absolute"), (float)FMath::FloorToInt(rotation.Yaw), 0, nullptr);
         this->UpdateExteriorProximity();
     }
 }
+
+// starts at line 1374
 void ADBDPlayer::UpdateExteriorProximity()
 {
-    UWorld* World = this->GetWorld();
-    if (World == nullptr)
+    FVector closestPoint(FLT_MAX, FLT_MAX, FLT_MAX);
+    FVector secondClosestPoint(FLT_MAX, FLT_MAX, FLT_MAX);
+
+    for (TActorIterator<ABorderTile> BorderTileItr(this->GetWorld()); BorderTileItr; ++BorderTileItr)
     {
-        return;
-    }
-
-    FVector PlayerLocation = FVector::ZeroVector;
-    FRotator PlayerRotation = FRotator::ZeroRotator;
-
-    if (this->RootComponent != nullptr)
-    {
-        PlayerLocation = this->RootComponent->GetComponentLocation();
-        PlayerRotation = this->RootComponent->GetComponentRotation();
-    }
-
-    FVector ClosestPoint = FVector(FLT_MAX, FLT_MAX, FLT_MAX);
-    FVector SecondClosestPoint = FVector(FLT_MAX, FLT_MAX, FLT_MAX);
-
-    UClass* BorderTileClass = ABorderTile::StaticClass();
-    if (BorderTileClass != nullptr)
-    {
-        for (TActorIterator<AActor> It(World, BorderTileClass); It; ++It)
+        FBox tileBounds2Test = BorderTileItr->GetComponentsBoundingBox(false);
+        FVector location = this->GetActorLocation();
+        FVector pointOnBox(
+            FMath::Clamp(location.X, tileBounds2Test.Min.X, tileBounds2Test.Max.X),
+            FMath::Clamp(location.Y, tileBounds2Test.Min.Y, tileBounds2Test.Max.Y),
+            FMath::Clamp(location.Z, tileBounds2Test.Min.Z, tileBounds2Test.Max.Z));
+        if (FVector::Dist(location, pointOnBox) <= FVector::Dist(location, closestPoint))
         {
-            AActor* Tile = *It;
-            FBox Bounds = Tile->GetComponentsBoundingBox(false);
-
-            FVector PointOnBox;
-            PointOnBox.X = FMath::Clamp(PlayerLocation.X, Bounds.Min.X, Bounds.Max.X);
-            PointOnBox.Y = FMath::Clamp(PlayerLocation.Y, Bounds.Min.Y, Bounds.Max.Y);
-            PointOnBox.Z = FMath::Clamp(PlayerLocation.Z, Bounds.Min.Z, Bounds.Max.Z);
-
-            float DistToNewSq = FVector::DistSquared(PlayerLocation, PointOnBox);
-            float DistToClosestSq = FVector::DistSquared(PlayerLocation, ClosestPoint);
-
-            if (DistToNewSq <= DistToClosestSq)
-            {
-                SecondClosestPoint = ClosestPoint;
-                ClosestPoint = PointOnBox;
-            }
+            secondClosestPoint = closestPoint;
+            closestPoint = pointOnBox;
         }
     }
 
-    UClass* EscapeTileClass = AEscapeTile::StaticClass();
-    if (EscapeTileClass != nullptr)
+    for (TActorIterator<AEscapeTile> EscapeTileItr(this->GetWorld()); EscapeTileItr; ++EscapeTileItr)
     {
-        for (TActorIterator<AActor> It(World, EscapeTileClass); It; ++It)
+        FBox tileBounds2Test = EscapeTileItr->GetComponentsBoundingBox(false);
+        FVector location = this->GetActorLocation();
+        FVector pointOnBox(
+            FMath::Clamp(location.X, tileBounds2Test.Min.X, tileBounds2Test.Max.X),
+            FMath::Clamp(location.Y, tileBounds2Test.Min.Y, tileBounds2Test.Max.Y),
+            FMath::Clamp(location.Z, tileBounds2Test.Min.Z, tileBounds2Test.Max.Z));
+        if (FVector::Dist(location, pointOnBox) <= FVector::Dist(location, closestPoint))
         {
-            AActor* Tile = *It;
-            FBox Bounds = Tile->GetComponentsBoundingBox(false);
-
-            FVector PointOnBox;
-            PointOnBox.X = FMath::Clamp(PlayerLocation.X, Bounds.Min.X, Bounds.Max.X);
-            PointOnBox.Y = FMath::Clamp(PlayerLocation.Y, Bounds.Min.Y, Bounds.Max.Y);
-            PointOnBox.Z = FMath::Clamp(PlayerLocation.Z, Bounds.Min.Z, Bounds.Max.Z);
-
-            float DistToNewSq = FVector::DistSquared(PlayerLocation, PointOnBox);
-            float DistToClosestSq = FVector::DistSquared(PlayerLocation, ClosestPoint);
-
-            if (DistToNewSq <= DistToClosestSq)
-            {
-                SecondClosestPoint = ClosestPoint;
-                ClosestPoint = PointOnBox;
-            }
+            secondClosestPoint = closestPoint;
+            closestPoint = pointOnBox;
         }
     }
 
-    FAkAudioDevice* AudioDevice = FAkAudioDevice::Get();
-    if (AudioDevice != nullptr)
-    {
+    FRotator WorldRot = FRotationMatrix::MakeFromXZ(closestPoint, FVector::UpVector).Rotator();
+    WorldRot -= this->GetActorRotation();
+    WorldRot.Normalize();
+    FAkAudioDevice::Get()->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Angle_01"), (float)FMath::FloorToInt(WorldRot.Yaw), 0, nullptr);
+    FAkAudioDevice::Get()->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Distance_01"), FVector::Dist(this->GetActorLocation(), closestPoint), 0, nullptr);
 
-        FRotator TargetRot1 = FRotationMatrix::MakeFromXZ(ClosestPoint, FVector::UpVector).Rotator();
-        FRotator DeltaRot1 = (TargetRot1 - PlayerRotation).GetNormalized();
-        float Angle1 = DeltaRot1.Yaw;
-
-        float Distance1 = FVector::Dist(PlayerLocation, ClosestPoint);
-
-        AudioDevice->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Angle_01"), Angle1, 0, this);
-        AudioDevice->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Distance_01"), Distance1, 0, this);
-
-        FRotator TargetRot2 = FRotationMatrix::MakeFromXZ(SecondClosestPoint, FVector::UpVector).Rotator();
-        FRotator DeltaRot2 = (TargetRot2 - PlayerRotation).GetNormalized();
-        float Angle2 = DeltaRot2.Yaw;
-
-        float Distance2 = FVector::Dist(PlayerLocation, SecondClosestPoint);
-
-        AudioDevice->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Angle_02"), Angle2, 0, this);
-        AudioDevice->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Distance_02"), Distance2, 0, this);
-    }
+    WorldRot = FRotationMatrix::MakeFromXZ(secondClosestPoint, FVector::UpVector).Rotator();
+    WorldRot -= this->GetActorRotation();
+    WorldRot.Normalize();
+    FAkAudioDevice::Get()->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Angle_02"), (float)FMath::FloorToInt(WorldRot.Yaw), 0, nullptr);
+    FAkAudioDevice::Get()->SetRTPCValue(TEXT("AudioRTPC_LimitPoint_Distance_02"), FVector::Dist(this->GetActorLocation(), secondClosestPoint), 0, nullptr);
 }
+
+// starts at line 1441
 FRotator ADBDPlayer::GetRepControlRotation() const
 {
-    if (this->IsLocallyControlled() || this->HasAuthority())
+    if (this->IsLocallyControlled() == true || this->HasAuthority() == true)
     {
         return this->GetControlRotation();
     }
-
-    if (this->_playerData)
-    {
-        return this->_playerData->GetControlRotation();
-    }
-
-    return FRotator::ZeroRotator;
+    return this->_playerData->_controlRotation._value;
 }
-FVector ADBDPlayer::GetCameraAnchorLocation() const
+
+// starts at line 1465
+FVector ADBDPlayer::GetCameraLocation() const
 {
-    USceneComponent* Anchor = this->CameraAnchor;
-
-    if (Anchor != nullptr)
+    if (IsValid(this->CameraAnchor) == true)
     {
-        if (Anchor->IsValidLowLevel() == true)
-        {
-            return Anchor->GetComponentLocation();
-        }
+        return this->CameraAnchor->GetComponentLocation();
     }
-
     if (this->GetRootComponent() != nullptr)
     {
         return this->GetRootComponent()->GetComponentLocation();
     }
-
     return FVector::ZeroVector;
 }
+
+// starts at line 1476
+FVector ADBDPlayer::GetCameraAnchorLocation() const
+{
+    return this->GetCameraLocation();
+}
+
+// starts at line 1480
 void ADBDPlayer::SetupPlayerInputComponent(UInputComponent* InputComponent)
 {
     InputComponent->BindAxis("MoveForward", this, &ADBDPlayer::OnMoveForwardInput);
-
     InputComponent->BindAxis("MoveRight", this, &ADBDPlayer::OnMoveRightInput);
-
     InputComponent->BindAxis("MoveUp", this, &ADBDPlayer::OnMoveUpInput);
-
-    InputComponent->BindAxis("Turn", this, &APawn::Turn);
-
+    InputComponent->BindAxis("Turn", this, &ADBDPlayer::Turn);
     InputComponent->BindAxis("TurnConstant", this, &ADBDPlayer::TurnAtRate);
-
     InputComponent->BindAxis("LookUp", this, &ADBDPlayer::LookUp);
-
     InputComponent->BindAxis("LookUpConstant", this, &ADBDPlayer::LookUpAtRate);
-
     InputComponent->BindAction("Crouch", IE_Pressed, this, &ADBDPlayer::CrouchInputPressed);
     InputComponent->BindAction("Crouch", IE_Released, this, &ADBDPlayer::CrouchInputReleased);
-
     InputComponent->BindAxis("SwitchToGamepadControlsFromAxis", this, &ADBDPlayer::SwitchToGamepadControlsFromAxis);
     InputComponent->BindAction("SwitchToGamepadControls", IE_Pressed, this, &ADBDPlayer::SwitchToGamepadControls);
     InputComponent->BindAction("SwitchToKeyboardControls", IE_Pressed, this, &ADBDPlayer::SwitchToKeyboardControls);
-
     InputComponent->BindAction("ToggleInvertY", IE_Pressed, this, &ADBDPlayer::ToggleInvertLookUpAxis);
 }
+
+// starts at line 1505
 void ADBDPlayer::AddMovementInput(FVector WorldDirection, float ScaleValue, bool bForce)
 {
     if (this->OnMovementInput.IsBound() == true)
@@ -1479,70 +1356,68 @@ void ADBDPlayer::AddMovementInput(FVector WorldDirection, float ScaleValue, bool
 
     APawn::AddMovementInput(WorldDirection, ScaleValue, bForce);
 
-    if (this->Controller != nullptr)
+    if (IsValid(this->Controller) == true && this->Controller->IsActorBeingDestroyed() == false && IsValid(this->Controller) == true)
     {
         ADBDPlayerController* PlayerController = Cast<ADBDPlayerController>(this->Controller);
-
         if (PlayerController != nullptr)
         {
             PlayerController->_hasMoveInputThisFrame = true;
         }
     }
 }
+
+// starts at line 1528
 void ADBDPlayer::Server_OnMovementInput_Implementation(ADBDPlayer* Player)
 {
     this->OnMovementInput.Broadcast(Player);
 }
+
+// starts at line 1533
 void ADBDPlayer::OnMoveForwardInput(float Val)
 {
-    float LocalVal = Val;
-
-    if (this->AllowNavigationInput != false)
+    if (this->AllowNavigationInput == true)
     {
         if (this->AllowNavigationBackwardInput == false)
         {
-            LocalVal = FMath::Max(Val, 0.0f);
+            Val = FMath::Max(Val, 0.0f);
         }
-
-        this->MoveForward(LocalVal);
+        this->MoveForward(Val);
     }
 
-    if (FMath::Abs(LocalVal) > 0.0001f)
+    if (FMath::Abs(Val) > 0.0001f)
     {
-        FVector MovementVector = FVector::ForwardVector * LocalVal;
-
-        if (this->MovementInputEvent.IsValid())
-        {
-            this->MovementInputEvent->_eventBuffer.Add(MovementVector);
-        }
+        FVector MovementVector = FVector::ForwardVector * Val;
+        this->MovementInputEvent->_eventBuffer.Add(MovementVector);
     }
 }
+
+// starts at line 1550
 void ADBDPlayer::MoveForward(float Val)
 {
-    if (this->Controller != nullptr && Val != 0.0f)
+    if (this->Controller == nullptr || Val == 0.0f)
     {
-        FRotator RotationToUse;
-
-        if (this->CharacterMovement->IsMovingOnGround() ||
-            this->CharacterMovement->IsFalling())
-        {
-            RotationToUse = this->GetActorRotation();
-        }
-        else
-        {
-            RotationToUse = this->Controller->GetControlRotation();
-        }
-
-        FVector Direction = FRotationMatrix(RotationToUse).GetScaledAxis(EAxis::X);
-
-        Direction *= this->_movementSpeedMultiplier;
-
-        this->AddMovementInput(Direction, Val);
+        return;
     }
+
+    FRotator Rotation;
+    if (this->CharacterMovement->IsMovingOnGround() == true || this->CharacterMovement->IsFalling() == true)
+    {
+        Rotation = this->GetActorRotation();
+    }
+    else
+    {
+        Rotation = this->Controller->GetControlRotation();
+    }
+
+    FVector Direction = FRotationMatrix(Rotation).GetScaledAxis(EAxis::X);
+    Direction *= this->_movementSpeedMultiplier;
+    this->AddMovementInput(Direction, Val);
 }
+
+// starts at line 1562
 void ADBDPlayer::OnMoveRightInput(float Val)
 {
-    if (this->AllowNavigationInput != false)
+    if (this->AllowNavigationInput == true)
     {
         this->MoveRight(Val);
     }
@@ -1550,33 +1425,25 @@ void ADBDPlayer::OnMoveRightInput(float Val)
     if (FMath::Abs(Val) > 0.0001f)
     {
         FVector MovementVector = FVector::RightVector * Val;
-
-        if (this->MovementInputEvent.IsValid())
-        {
-            this->MovementInputEvent->_eventBuffer.Add(MovementVector);
-        }
+        this->MovementInputEvent->_eventBuffer.Add(MovementVector);
     }
 }
+
+// starts at line 1575
 void ADBDPlayer::MoveRight(float Val)
 {
-    if (Val != 0.0f)
+    if (Val == 0.0f)
     {
-        USceneComponent* RootComp = this->RootComponent;
-
-        if (RootComp != nullptr)
-        {
-            FRotator ActorRotation = RootComp->GetComponentRotation();
-
-            FRotationMatrix Matrix(ActorRotation);
-
-            FVector RightVector = Matrix.GetScaledAxis(EAxis::Y);
-
-            RightVector *= this->_movementSpeedMultiplier;
-
-            this->AddMovementInput(RightVector, Val);
-        }
+        return;
     }
+
+    FRotator Rotation = this->GetActorRotation();
+    FVector Direction = FRotationMatrix(Rotation).GetScaledAxis(EAxis::Y);
+    Direction *= this->_movementSpeedMultiplier;
+    this->AddMovementInput(Direction, Val);
 }
+
+// starts at line 1585
 void ADBDPlayer::OnMoveUpInput(float Val)
 {
     if (Val != 0.0f)
@@ -1587,246 +1454,219 @@ void ADBDPlayer::OnMoveUpInput(float Val)
     if (FMath::Abs(Val) > 0.0001f)
     {
         FVector MovementVector = FVector::UpVector * Val;
-
-        if (this->MovementInputEvent.IsValid())
-        {
-            this->MovementInputEvent->_eventBuffer.Add(MovementVector);
-        }
+        this->MovementInputEvent->_eventBuffer.Add(MovementVector);
     }
 }
+
+// starts at line 1598
 void ADBDPlayer::TurnAtRate(float Val)
 {
-    UCurveFloat* Curve = this->GamepadYawCurve;
-
-    if (Curve != nullptr && IsValid(Curve))
+    if (IsValid(this->GamepadYawCurve) == true)
     {
-        float Sign = 0.0f;
-        if (Val > 0.0f)
-        {
-            Sign = 1.0f;
-        }
-        else if (Val < 0.0f)
-        {
-            Sign = -1.0f;
-        }
-
-        float EvaluatedRate = Curve->FloatCurve.Eval(FMath::Abs(Val));
-
-        this->_yawRateInput = EvaluatedRate * Sign;
+        this->_yawRateInput = this->GamepadYawCurve->GetFloatValue(FMath::Abs(Val)) * FMath::Sign(Val);
     }
     else
     {
         this->_yawRateInput = Val;
     }
 }
+
+// starts at line 1611
 void ADBDPlayer::LookUpAtRate(float Val)
 {
-    UCurveFloat* PitchCurve = this->GamepadPitchCurve;
-
-    if (PitchCurve != nullptr && PitchCurve->IsPendingKill() == false)
+    if (IsValid(this->GamepadPitchCurve) == true)
     {
-        float Sign = (Val >= 0.0f) ? 1.0f : -1.0f;
-        if (FMath::IsNearlyZero(Val)) Sign = 0.0f;
-
-        float AbsVal = FMath::Abs(Val);
-        Val = PitchCurve->GetFloatValue(AbsVal) * Sign;
+        Val = this->GamepadPitchCurve->GetFloatValue(FMath::Abs(Val)) * FMath::Sign(Val);
     }
 
     float InvertMult = this->_invertLookUpAxis ? 1.0f : -1.0f;
-
     float DeltaPitch = Val * this->GamePadLookUpRate * this->GetWorld()->GetDeltaSeconds() * InvertMult;
-
-    if (!FMath::IsNearlyZero(DeltaPitch))
-    {
-        AController* Ctrl = this->Controller;
-        if (Ctrl != nullptr && Ctrl->IsLocalController())
-        {
-            ADBDPlayerController* DBDCtrl = Cast<ADBDPlayerController>(Ctrl);
-
-            if (DBDCtrl != nullptr)
-            {
-                if (!DBDCtrl->IsLookInputIgnored())
-                {
-                    float FinalPitch = DeltaPitch * DBDCtrl->_constantPitchScale;
-
-                    DBDCtrl->RotationInput.Pitch += FinalPitch;
-                }
-            }
-        }
-    }
-}
-void ADBDPlayer::Turn(float Val)
-{
-    if (!this->_cameraResetting)
-    {
-        if (this->_emulateGamepadForMouseYaw)
-        {
-            float AbsVal = FMath::Abs(Val);
-
-            float Threshold = this->_emulatedYawMinimumInput * this->GetWorld()->DeltaTimeSeconds;
-
-            if (AbsVal > Threshold)
-            {
-                this->_emulatedYawInputReleaseTimer.Reset(this->_emulatedYawInputReleaseTime);
-
-                float NewInput = (Val * this->MouseTurnSpeedMultiplier * this->_emulatedYawInputStrength) + this->_emulatedYawInput;
-
-                float Sign = 0.0f;
-                if (NewInput > 0.0f)
-                {
-                    Sign = 1.0f;
-                }
-                else if (NewInput < 0.0f)
-                {
-                    Sign = -1.0f;
-                }
-
-                this->_emulatedYawInput = FMath::Min(FMath::Abs(NewInput), 1.0f) * Sign;
-            }
-        }
-        else
-        {
-            this->DBDAddControllerYawInput(Val * this->MouseTurnSpeedMultiplier, false);
-        }
-    }
-}
-void ADBDPlayer::LookUp(float Val)
-{
-    if (this->_cameraResetting)
+    if (DeltaPitch == 0.0f)
     {
         return;
     }
 
-    if (!this->_invertLookUpAxis)
+    AController* Ctrl = this->Controller;
+    if (Ctrl == nullptr || Ctrl->IsLocalPlayerController() == false)
+    {
+        return;
+    }
+
+    ADBDPlayerController* DBDCtrl = SafeCast<ADBDPlayerController>(this->Controller);
+    float FinalPitch = 0.0f;
+    if (DBDCtrl->IsLookInputIgnored() == false)
+    {
+        FinalPitch = DeltaPitch * DBDCtrl->_constantPitchScale;
+    }
+    DBDCtrl->RotationInput.Pitch += FinalPitch;
+}
+
+// starts at line 1621
+void ADBDPlayer::Turn(float Val)
+{
+    if (this->_cameraResetting != 0)
+    {
+        return;
+    }
+
+    if (this->_emulateGamepadForMouseYaw == 0)
+    {
+        this->DBDAddControllerYawInput(Val * this->MouseTurnSpeedMultiplier, false);
+        return;
+    }
+
+    if (FMath::Abs(Val) > this->_emulatedYawMinimumInput * this->GetWorld()->GetDeltaSeconds())
+    {
+        this->_emulatedYawInputReleaseTimer.Reset(this->_emulatedYawInputReleaseTime);
+        float NewInput = Val * this->MouseTurnSpeedMultiplier * this->_emulatedYawInputStrength + this->_emulatedYawInput;
+        this->_emulatedYawInput = FMath::Min(FMath::Abs(NewInput), 1.0f) * FMath::Sign(NewInput);
+    }
+}
+
+// starts at line 1651
+void ADBDPlayer::LookUp(float Val)
+{
+    if (this->_cameraResetting != 0)
+    {
+        return;
+    }
+
+    if (this->_invertLookUpAxis == 0)
     {
         Val = -Val;
     }
 
-    float ScaledVal = Val * this->MouseLookUpSpeedMultiplier;
-
-    this->DBDAddControllerPitchInput(ScaledVal, false);
+    this->DBDAddControllerPitchInput(Val * this->MouseLookUpSpeedMultiplier, false);
 }
+
+// starts at line 1660
 void ADBDPlayer::StopAllMovement()
 {
-
     this->CharacterMovement->StopMovementImmediately();
-
     this->CharacterMovement->ConsumeInputVector();
-
     this->CharacterMovement->Velocity = FVector::ZeroVector;
 }
+
+// starts at line 1672
 void ADBDPlayer::ItemUsePressed()
 {
     this->DoItemUsePressed();
 }
+
+// starts at line 1694
 void ADBDPlayer::ItemUseReleased()
 {
     this->DoItemUseReleased();
 }
+
+// starts at line 1708
 void ADBDPlayer::DoItemUseReleased()
 {
     this->IsLocallyControlled();
-
     this->Server_SendItemUseInput(false);
-
     this->_playerData->_useItemInputPressed = false;
 }
+
+// starts at line 1715
 void ADBDPlayer::DoItemUsePressed()
 {
     this->TryInteractionType(EInputInteractionType::VE_ItemUse, this);
-
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_useItemInputPressed = true;
-    }
-
+    this->_playerData->_useItemInputPressed = true;
     this->Server_SendItemUseInput(true);
 }
+
+// starts at line 1722
 void ADBDPlayer::ItemDropPressed()
 {
     this->TryInteractionType(EInputInteractionType::VE_ItemDrop, this);
-
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = true;
-    }
-
+    this->_playerData->_interactionInputPressed = true;
     this->Server_SendItemDropInput(true);
 }
+
+// starts at line 1729
 void ADBDPlayer::ItemDropReleased()
 {
     this->Server_SendItemDropInput(false);
-
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = false;
-    }
+    this->_playerData->_interactionInputPressed = false;
 }
+
+// starts at line 1768
 ADBDPlayerCameraManager* ADBDPlayer::GetCameraManager()
 {
     ADBDPlayerController* Controller = this->GetPlayerController();
-
-    if (Controller != nullptr)
+    if (IsValid(Controller) == true && Controller->IsActorBeingDestroyed() == false && IsValid(Controller) == true)
     {
-        APlayerCameraManager* CameraManager = Controller->PlayerCameraManager;
-
-        if (CameraManager != nullptr)
+        APlayerCameraManager* CameraManager = this->GetPlayerController()->PlayerCameraManager;
+        if (IsValid(CameraManager) == true && CameraManager->IsActorBeingDestroyed() == false && IsValid(CameraManager) == true)
         {
-            return Cast<ADBDPlayerCameraManager>(CameraManager);
+            ADBDPlayerCameraManager* DBDCameraManager = Cast<ADBDPlayerCameraManager>(this->GetPlayerController()->PlayerCameraManager);
+            if (IsValid(DBDCameraManager) == true && DBDCameraManager->IsActorBeingDestroyed() == false && IsValid(DBDCameraManager) == true)
+            {
+                return DBDCameraManager;
+            }
         }
     }
 
     return nullptr;
 }
+
+// starts at line 1784
 ADBDPlayerController* ADBDPlayer::GetPlayerController() const
 {
+    AController* controller = this->Controller;
+    if (IsValid(controller) == true && controller->IsActorBeingDestroyed() == false && IsValid(controller) == true)
+    {
+        ADBDPlayerController* dbdController = Cast<ADBDPlayerController>(controller);
+        if (IsValid(dbdController) == true && dbdController->IsActorBeingDestroyed() == false && IsValid(dbdController) == true)
+        {
+            return dbdController;
+        }
+    }
 
-    return Cast<ADBDPlayerController>(this->GetController());
+    return nullptr;
 }
+
+// starts at line 1807
 void ADBDPlayer::Server_CheatDispatchOnPostItemAddonsCreation_Implementation()
 {
     this->DispatchOnPostAddonsCreation();
 }
-void ADBDPlayer::Server_SendItemUseInput_Implementation(bool Pressed)
-{
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_useItemInputPressed = Pressed;
-    }
 
-    this->DoUseItem(Pressed);
+// starts at line 1817
+void ADBDPlayer::Server_SendItemUseInput_Implementation(bool pressed)
+{
+    this->_playerData->_useItemInputPressed = pressed;
+    this->DoUseItem(pressed);
 }
+
+// starts at line 1823
 void ADBDPlayer::Server_SendItemUse_Implementation(bool pressed)
 {
     this->DoUseItem(pressed);
 }
+
+// starts at line 1833
 void ADBDPlayer::DoUseItem(bool use)
 {
-    if (this->Inventory.Num() > 0)
+    if (this->GetItem() == nullptr || this->GetItem()->IsEquipped() == false)
     {
-        ACollectable* FirstItem = this->Inventory[0];
+        return;
+    }
 
-        if (FirstItem != nullptr)
+    if (use && this->GetItem()->CanUse())
+    {
+        if (this->GetItem()->HasUseInteraction == false)
         {
-            if (FirstItem->IsEquipped() == true)
-            {
-                if (use == true && FirstItem->CanUse() == true)
-                {
-                    bool bIsAlreadyActive = FirstItem->HasUseInteraction;
-
-                    if (bIsAlreadyActive == false)
-                    {
-                        FirstItem->OnUse();
-                    }
-                }
-                else
-                {
-                    FirstItem->OnUseReleased();
-                }
-            }
+            this->GetItem()->Use();
         }
     }
+    else
+    {
+        this->GetItem()->UseReleased();
+    }
 }
+
+// starts at line 1852
 ACollectable* ADBDPlayer::GetItem() const
 {
     if (this->Inventory.Num() > 0)
@@ -1836,231 +1676,174 @@ ACollectable* ADBDPlayer::GetItem() const
 
     return nullptr;
 }
+
+// starts at line 1857
 FName ADBDPlayer::GetItemID() const
 {
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* FirstItem = this->Inventory[0];
-
-        if (IsValid(FirstItem))
+        ACollectable* item = this->Inventory[0];
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            return FirstItem->ItemID;
+            return item->ItemID;
         }
     }
 
     return LoadoutSlotDefaultValue::EMPTY;
 }
+
+// starts at line 1867
 bool ADBDPlayer::IsUsingAimItem() const
 {
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* CurrentItem = this->Inventory[0];
-
-        if (CurrentItem != nullptr)
+        ACollectable* item = this->Inventory[0];
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            if (CurrentItem->IsPendingKill() == false && CurrentItem->IsActorBeingDestroyed() == false)
+            if (item->AimOnUse == true && item->IsInUse == true)
             {
-
-                bool bIsAimableItem = CurrentItem->AimOnUse;
-
-                bool bIsCurrentlyAiming = CurrentItem->IsInUse;
-
-                if (bIsAimableItem && bIsCurrentlyAiming)
-                {
-                    return true;
-                }
+                return true;
             }
         }
     }
 
     return false;
 }
-void ADBDPlayer::Server_SendItemDropInput_Implementation(bool Pressed)
+
+// starts at line 1883
+void ADBDPlayer::Server_SendItemDropInput_Implementation(bool pressed)
 {
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = Pressed;
-    }
+    this->_playerData->_interactionInputPressed = pressed;
 
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* Item = this->Inventory[0];
-
-        if (Item != nullptr)
+        ACollectable* item = this->Inventory[0];
+        if (item != nullptr && item->IsEquipped() == true)
         {
-            if (Item->IsEquipped() != false)
-            {
-                this->Multicast_ConfirmItemDrop(Pressed);
+            this->Multicast_ConfirmItemDrop(pressed);
 
-                if (this->Inventory.Num() > 0)
+            if (this->Inventory.Num() > 0)
+            {
+                item = this->Inventory[0];
+                if (item != nullptr && pressed == false)
                 {
-                    Item = this->Inventory[0];
-                    if (Item != nullptr)
-                    {
-                        if (Pressed == false)
-                        {
-                            Item->UseReleased();
-                        }
-                    }
+                    item->UseReleased();
                 }
             }
         }
     }
 }
+
+// starts at line 1906
 void ADBDPlayer::Server_PlayerReady_Implementation()
 {
-  this->_playerData->_gameLevelLoaded = true;
+    this->_playerData->_gameLevelLoaded = true;
 }
+
+// starts at line 1926
 void ADBDPlayer::UpdateLoadoutFromInventory()
 {
-    if (this->IsControlled() == false)
+    if (this->IsControlled() == false || this->_isReadyToPlay == false)
     {
         return;
     }
 
-    if (this->_isReadyToPlay == false)
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    if (IsValid(gameInstance) == false)
     {
         return;
     }
 
-    UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-    if (GameInstance == nullptr || GameInstance->IsValidLowLevel() == false)
+    APlayerState* playerState = this->PlayerState;
+    if (IsValid(playerState) == false || playerState->IsActorBeingDestroyed() == true || IsValid(playerState) == false)
     {
         return;
     }
 
-    APlayerState* PlayerState = this->PlayerState;
-
-    if (PlayerState == nullptr ||
-        PlayerState->IsValidLowLevel() == false ||
-        PlayerState->IsActorBeingDestroyed() == true)
+    FPlayerPersistentData* playerPersistentData = gameInstance->_persistentData->GetPlayerPersistentData(playerState->UniqueId);
+    if (playerPersistentData == nullptr)
     {
         return;
     }
 
-    FUniqueNetIdRepl UniqueIdRepl = PlayerState->UniqueId;
-
-    FPlayerPersistentData* PlayerData = GameInstance->_persistentData->GetPlayerPersistentData(UniqueIdRepl);
-
-    if (PlayerData == nullptr)
+    if (this->Inventory.Num() <= 0 || IsValid(this->Inventory[0]) == false || this->Inventory[0]->IsActorBeingDestroyed() == true || IsValid(this->Inventory[0]) == false)
     {
-        return;
-    }
-
-    bool bItemUpdateSuccessful = false;
-
-    if (this->Inventory.Num() > 0)
-    {
-        ACollectable* InventoryItem = this->Inventory[0];
-
-        if (InventoryItem != nullptr &&
-            InventoryItem->IsValidLowLevel() == true &&
-            InventoryItem->IsActorBeingDestroyed() == false)
+        if (this->Inventory.Num() > 0)
         {
+            UBHVRAnalytics::RecordEvent("Inventory_InvalidAddonRef", TArray<FAnalyticsEventAttribute>());
 
-            PlayerData->CurrentLoadout.Item = InventoryItem->ItemID;
+            FString LogMessage = this->Inventory[0] == nullptr
+                ? TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a null pointer")
+                : TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a pointer to an invalid ACollectable object");
+            UDBDAnalytics::Log("Inventory_InvalidAddonRef", LogMessage, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\DBDPlayer.cpp", 1940);
+        }
 
-            PlayerData->CurrentLoadout.ItemAddOns.Empty();
+        playerPersistentData->CurrentLoadout.ClearItem();
+    }
+    else
+    {
+        playerPersistentData->CurrentLoadout.Item = this->Inventory[0]->ItemID;
+        playerPersistentData->CurrentLoadout.ItemAddOns.Empty();
 
-            TArray<UItemAddon*> ItemAddons = InventoryItem->GetItemAddons();
-
-            for (int32 AddonIndex = 0; AddonIndex < 2; ++AddonIndex)
+        TArray<UItemAddon*>& addOns = this->Inventory[0]->GetItemAddons();
+        for (int32 i = 0; i < 2; ++i)
+        {
+            if (i < addOns.Num() && IsValid(addOns[i]) == false)
             {
-                UItemAddon* CurrentAddon = nullptr;
+                UBHVRAnalytics::RecordEvent("Inventory_InvalidAddonRef", TArray<FAnalyticsEventAttribute>());
 
-                if (AddonIndex < ItemAddons.Num())
-                {
-                    CurrentAddon = ItemAddons[AddonIndex];
-                }
-
-                if (CurrentAddon == nullptr || CurrentAddon->IsValidLowLevel() == false)
-                {
-
-                    FString AnalyticsMessage = TEXT("Inventory_InvalidAddonRef");
-                    TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
-
-                    UBHVRAnalytics::RecordEvent(AnalyticsMessage, AnalyticsAttributes);
-
-                    PlayerData->CurrentLoadout.ItemAddOns.Add(LoadoutSlotDefaultValue::EMPTY);
-                }
-                else
-                {
-
-                    PlayerData->CurrentLoadout.ItemAddOns.Add(CurrentAddon->ID);
-                }
+                FString LogMessage = addOns[i] == nullptr
+                    ? TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a null pointer")
+                    : TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a pointer to an invalid ACollectable object");
+                UDBDAnalytics::Log("Inventory_InvalidAddonRef", LogMessage, "D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\DBDPlayer.cpp", 1958);
             }
 
-            bItemUpdateSuccessful = true;
+            playerPersistentData->CurrentLoadout.ItemAddOns.Add((i < addOns.Num() && IsValid(addOns[i]) == true) ? addOns[i]->ID : LoadoutSlotDefaultValue::EMPTY);
         }
     }
 
-    if (bItemUpdateSuccessful == false)
+    if (playerPersistentData == gameInstance->GetLocalPlayerPersistentData())
     {
-
-        FString LogMessage;
-
-        if (this->Inventory.Num() > 0 && this->Inventory[0] == nullptr)
+        FCharacterSavedProfileData* characterSavedProfileData = gameInstance->GetLocalCharacterSavedProfileData();
+        if (characterSavedProfileData != nullptr)
         {
-             LogMessage = TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a null pointer");
-        }
-        else
-        {
-             LogMessage = TEXT("[ADBDPlayer::UpdateLoadoutFromInventory] Inventory contains a pointer to an invalid ACollectable object");
-        }
-
-        FString AnalyticsEventName = TEXT("Inventory_InvalidAddonRef");
-        TArray<FAnalyticsEventAttribute> EmptyAttributes;
-
-        UBHVRAnalytics::RecordEvent(AnalyticsEventName, EmptyAttributes);
-        UDBDAnalytics::Log(AnalyticsEventName, LogMessage, TEXT("D:\\Jenkins\\workspace\\DBD_DocCube_Ship\\UnrealEngine\\DeadByDaylight\\Source\\DeadByDaylight\\Player\\DBDPlayer.cpp"), 1956);
-
-        PlayerData->CurrentLoadout.ClearItem();
-    }
-
-    if (PlayerData == GameInstance->GetLocalPlayerPersistentData())
-    {
-        FCharacterSavedProfileData* SavedProfile = GameInstance->GetLocalCharacterSavedProfileData();
-
-        if (SavedProfile != nullptr)
-        {
-            SavedProfile->CharacterLoadoutData = PlayerData->CurrentLoadout;
+            characterSavedProfileData->CharacterLoadoutData = playerPersistentData->CurrentLoadout;
         }
     }
 }
+
+// starts at line 1979
 void ADBDPlayer::Server_SetCustomization_Implementation(const TArray<FName>& customizationParts)
 {
     this->Multicast_SetCustomization(customizationParts);
 }
+
+// starts at line 1989
 void ADBDPlayer::Multicast_SetCustomization_Implementation(const TArray<FName>& customizationParts)
 {
-    if (this->PlayerState != nullptr)
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+    if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
     {
-        ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-        if (dbdPlayerState != nullptr)
-        {
-            if (!dbdPlayerState->IsPendingKill())
-            {
-                dbdPlayerState->PlayerData.CustomizationMesh = customizationParts;
-
-                this->UpdateCustomizationMesh();
-            }
-        }
+        dbdPlayerState->PlayerData.CustomizationMesh = customizationParts;
+        this->UpdateCustomizationMesh();
     }
 }
+
+// starts at line 2004
 FVector ADBDPlayer::GetMovementSpeed() const
 {
     FVector Velocity = this->GetVelocity();
-
     Velocity.Z = 0.0f;
-
     return Velocity;
 }
+
+// starts at line 2021
 FName ADBDPlayer::GetCollectableAttachPoint() const
 {
     return this->CollectableAttachPoint;
 }
+
+// starts at line 2031
 bool ADBDPlayer::IsLocallyObserved() const
 {
     if (this->IsLocallyControlled() == true)
@@ -2069,29 +1852,25 @@ bool ADBDPlayer::IsLocallyObserved() const
     }
 
     UGameInstance* GameInstance = this->GetGameInstance();
-
     if (GameInstance == nullptr)
     {
         return false;
     }
 
     UDBDGameInstance* DBDGameInstance = Cast<UDBDGameInstance>(GameInstance);
-
-    if (DBDGameInstance == nullptr || DBDGameInstance->IsPendingKill() == true)
+    if (IsValid(DBDGameInstance) == false)
     {
         return false;
     }
 
     APlayerController* LocalController = DBDGameInstance->GetLocalPlayerController();
-
     if (LocalController == nullptr)
     {
         return false;
     }
 
     ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(LocalController);
-
-    if (DBDController == nullptr || DBDController->IsPendingKill() || DBDController->IsActorBeingDestroyed())
+    if (IsValid(DBDController) == false || DBDController->IsActorBeingDestroyed() == true || IsValid(DBDController) == false)
     {
         return false;
     }
@@ -2102,7 +1881,6 @@ bool ADBDPlayer::IsLocallyObserved() const
     }
 
     ADBDPlayer* SpectatedPlayer = DBDController->GetSpectatedPlayer();
-
     if (SpectatedPlayer == this)
     {
         return true;
@@ -2110,131 +1888,108 @@ bool ADBDPlayer::IsLocallyObserved() const
 
     return false;
 }
+
+// starts at line 2052
 bool ADBDPlayer::TryInteractionType(EInputInteractionType interactionInputType, ADBDPlayer* requester)
 {
-    UInteractionDefinition* CurrentInteraction = nullptr;
-
-    if (this->IsInteracting)
+    UInteractionDefinition* currentInteraction = nullptr;
+    if (this->IsInteracting != 0)
     {
-        if (this->_interactionHandler != nullptr)
-        {
-            CurrentInteraction = this->_interactionHandler->_currentInteraction;
-        }
+        currentInteraction = this->_interactionHandler->_currentInteraction;
     }
 
-    ADBDPlayer* InteractingPlayer = this->_interactingPlayer;
-    if (InteractingPlayer != nullptr)
+    ADBDPlayer* interactingPlayer = this->_interactingPlayer;
+    if (interactingPlayer != nullptr)
     {
-        if (IsValid(InteractingPlayer) && InteractingPlayer->IsValidImpl())
+        if (IsValid(interactingPlayer) == true && interactingPlayer->IsActorBeingDestroyed() == false && IsValid(interactingPlayer) == true && interactingPlayer->IsValidImpl() == true)
         {
             return false;
         }
     }
 
-    if (CurrentInteraction != nullptr && IsValid(CurrentInteraction))
+    if (IsValid(currentInteraction) == true)
     {
-        UInteractionDefinition* NewInteraction = this->_interactionHandler->GetAvailableInteraction(interactionInputType);
-
-        if (NewInteraction != nullptr && IsValid(NewInteraction))
+        UInteractionDefinition* available = this->_interactionHandler->GetAvailableInteraction(interactionInputType);
+        if (IsValid(available) == true)
         {
-            if (NewInteraction->CanOverrideInteraction(CurrentInteraction))
+            if (available->CanOverrideInteraction(currentInteraction) == true)
             {
-                return this->TryInteraction(NewInteraction, requester, true);
+                return this->TryInteraction(available, requester, true);
             }
         }
-
         return false;
     }
 
     return this->_interactionHandler->TryFirstAvailableInteractionOfType(interactionInputType, requester);
 }
+
+// starts at line 2078
 bool ADBDPlayer::TryInteraction(UInteractionDefinition* interaction, ADBDPlayer* requester, bool force)
 {
-    if (!IsValid(interaction))
+    if (IsValid(interaction) == false)
     {
         return false;
     }
 
-    ADBDPlayer* InteractingPlayer = this->_interactingPlayer;
-    if (InteractingPlayer != nullptr)
+    ADBDPlayer* interactingPlayer = this->_interactingPlayer;
+    if (interactingPlayer != nullptr)
     {
-        if (IsValid(InteractingPlayer) && InteractingPlayer->IsValidImpl())
+        if (IsValid(interactingPlayer) == true && interactingPlayer->IsActorBeingDestroyed() == false && IsValid(interactingPlayer) == true && interactingPlayer->IsValidImpl() == true)
         {
             return false;
         }
     }
 
-    if (!this->IsInteracting || force)
+    if (this->IsInteracting == 0 || force == true)
     {
-        if (this->_interactionHandler != nullptr)
-        {
-            EInputInteractionType InputType = interaction->InteractionInputType;
-
-            return this->_interactionHandler->TryInteraction(interaction, InputType, requester, force);
-        }
+        return this->_interactionHandler->TryInteraction(interaction, interaction->InteractionInputType, requester, force);
     }
 
     return false;
 }
+
+// starts at line 2097
 void ADBDPlayer::InteractionInputPressed()
 {
     this->TryInteractionType(EInputInteractionType::VE_Interact, this);
-
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = true;
-    }
-
+    this->_playerData->_interactionInputPressed = true;
     this->Server_SendInteractionInput(true);
 }
+
+// starts at line 2104
 void ADBDPlayer::InteractionInputReleased()
 {
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = false;
-    }
-
+    this->_playerData->_interactionInputPressed = false;
     this->Server_SendInteractionInput(false);
 }
+
+// starts at line 2110
 void ADBDPlayer::FastInteractionInputPressed()
 {
-    bool bInteractionStarted = this->TryInteractionType(EInputInteractionType::VE_FastInteract, this);
-
-    if (bInteractionStarted == true)
+    if (this->TryInteractionType(EInputInteractionType::VE_FastInteract, this) == true)
     {
-        UDBDUtilTimer::Stop(this->_fastInteractInputPersistence);
+        this->_fastInteractInputPersistence.Stop();
     }
-    else
+    else if (this->IsInteracting == false)
     {
-        if (this->IsInteracting == false)
-        {
-            static const FName FAST_INTERACT_INPUT_PERSISTENCE_TIME = FName("FastInteractInputPersistenceTime");
-            float PersistenceTime = this->GetNonPlayerSpecificTunableValue(FAST_INTERACT_INPUT_PERSISTENCE_TIME);
-
-            this->_fastInteractInputPersistence.Reset(PersistenceTime);
-        }
+        this->_fastInteractInputPersistence.Reset(this->GetNonPlayerSpecificTunableValue(TunableValues::FAST_INTERACT_INPUT_PERSISTENCE_TIME));
     }
 
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_fastInteractionInputPressed = true;
-    }
-
+    this->_playerData->_fastInteractionInputPressed = true;
     this->Server_SendFastInteractionInput(true);
 }
+
+// starts at line 2128
 void ADBDPlayer::FastInteractionInputReleased()
 {
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_fastInteractionInputPressed = false;
-    }
-
+    this->_playerData->_fastInteractionInputPressed = false;
     this->Server_SendFastInteractionInput(false);
 }
+
+// starts at line 2135
 void ADBDPlayer::CrouchInputPressed()
 {
     this->_crouchPressed = true;
-
     this->DBDCrouch();
 
     if (this->IsUsingAimItem() == true)
@@ -2242,71 +1997,58 @@ void ADBDPlayer::CrouchInputPressed()
         this->Server_SendItemUse(false);
     }
 }
+
+// starts at line 2146
 void ADBDPlayer::CrouchInputReleased()
 {
     this->_crouchPressed = false;
-
     this->DBDUnCrouch();
 }
+
+// starts at line 2152
 bool ADBDPlayer::IsDashing() const
 {
     const IPerkManagerOwnerInterface* PerkOwnerInterface = static_cast<const IPerkManagerOwnerInterface*>(this);
 
-    UPerkManager* PerkManager = PerkOwnerInterface->GetPerkManager();
-
-    if (PerkManager != nullptr)
+    if (IsValid(PerkOwnerInterface->GetPerkManager()) == true)
     {
-        if (PerkManager->IsPendingKill() == false)
+        TArray<UGameplayModifierContainer*> CombinedEffects;
+        PerkOwnerInterface->GetPerkManager()->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
+
+        for (int32 i = 0; i < CombinedEffects.Num(); i++)
         {
-            TArray<UGameplayModifierContainer*> CombinedEffects;
-
-            PerkManager->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
-
-            for (int32_t i = 0; i < CombinedEffects.Num(); i++)
+            UGameplayModifierContainer* Effect = CombinedEffects[i];
+            if (IsValid(Effect) == true && Effect->HasFlag(EGameplayModifierFlag::VE_Dash) == true && Effect->m_bIsApplicable == true)
             {
-                UGameplayModifierContainer* Effect = CombinedEffects[i];
-
-                if (Effect != nullptr)
-                {
-                    if (Effect->IsPendingKill() == false)
-                    {
-                        if (Effect->HasFlag(EGameplayModifierFlag::VE_Dash) == true)
-                        {
-                            if (Effect->m_bIsApplicable != false)
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
+                return true;
             }
         }
     }
 
     return false;
 }
+
+// starts at line 2157
 void ADBDPlayer::Server_SendFastInteractionInput_Implementation(bool pressed)
 {
-  this->_playerData->_fastInteractionInputPressed = pressed;
+    this->_playerData->_fastInteractionInputPressed = pressed;
 }
+
+// starts at line 2167
 void ADBDPlayer::Server_SendInteractionInput_Implementation(bool pressed)
 {
     if (pressed != false)
     {
-        if (this->_interactionHandler != nullptr)
+        if (this->_interactionHandler->_requestedInteraction != nullptr)
         {
-            if (this->_interactionHandler->_requestedInteraction != nullptr)
-            {
-                this->_interactionHandler->InteractionPressDelegate.ExecuteIfBound();
-            }
+            this->_interactionHandler->InteractionPressDelegate.ExecuteIfBound();
         }
     }
 
-    if (this->_playerData != nullptr)
-    {
-        this->_playerData->_interactionInputPressed = pressed;
-    }
+    this->_playerData->_interactionInputPressed = pressed;
 }
+
+// starts at line 2181
 void ADBDPlayer::SecondaryActionInputPressed()
 {
     if (this->HasActiveSkillCheck() == true)
@@ -2318,116 +2060,92 @@ void ADBDPlayer::SecondaryActionInputPressed()
         this->Server_SendSecondaryActionPressed();
     }
 }
+
+// starts at line 2194
 bool ADBDPlayer::HasInInventory(TSubclassOf<ACollectable> item)
 {
-    ACollectable** FoundItemPtr = this->Inventory.FindByPredicate([item](ACollectable* InItem)
+    return this->Inventory.FindByPredicate([item](ACollectable* InItem)
     {
-        if (InItem != nullptr)
-        {
-            if (InItem->IsA(item) == true)
-            {
-                return true;
-            }
-        }
-        return false;
-    });
-
-    if (FoundItemPtr != nullptr)
-    {
-        return true;
-    }
-
-    return false;
+        return InItem->IsA(item) == true;
+    }) != nullptr;
 }
+
+// starts at line 2202
 void ADBDPlayer::UseInventoryItem()
 {
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* Item = this->Inventory[0];
-
-        if (Item != nullptr)
+        ACollectable* item = this->Inventory[0];
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            if (Item->IsValidLowLevel() == true)
+            TArray<UGameplayModifierContainer*> CombinedEffects;
+            static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
+
+            bool bDoNotLoseItem = false;
+            for (int32 i = 0; i < CombinedEffects.Num(); i++)
             {
-                UPerkManager* PerkManager = this->GetPerkManager();
-
-                TArray<UGameplayModifierContainer*> CombinedEffects;
-
-                PerkManager->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
-
-                bool bDoNotLoseItem = false;
-
-                for (int32 i = 0; i < CombinedEffects.Num(); i++)
+                UGameplayModifierContainer* Effect = CombinedEffects[i];
+                if (IsValid(Effect) == true && Effect->HasFlag(EGameplayModifierFlag::VE_DoNotLoseItemOnUse) == true && Effect->m_bIsApplicable == true)
                 {
-                    UGameplayModifierContainer* Effect = CombinedEffects[i];
-
-                    if (Effect != nullptr)
-                    {
-                        if (Effect->HasFlag(EGameplayModifierFlag::VE_DoNotLoseItemOnUse) == true && Effect->m_bIsApplicable == true)
-                        {
-                            bDoNotLoseItem = true;
-                            break;
-                        }
-                    }
+                    bDoNotLoseItem = true;
+                    break;
                 }
+            }
 
-                if (bDoNotLoseItem == false)
+            if (bDoNotLoseItem == false)
+            {
+                this->Inventory.RemoveAt(0);
+                item->Use();
+            }
+            else
+            {
+                TArray<UItemAddon*> addons = item->GetItemAddons().FilterByPredicate([](UItemAddon* Addon)
                 {
-                    this->Inventory.RemoveAt(0);
-
-                    Item->Use();
-                }
-                else
-                {
-
-                    TArray<UItemAddon*> ItemAddons = Item->GetItemAddons();
-
-                    TArray<UItemAddon*> AddonsToRemove = ItemAddons.FilterByPredicate([&](UItemAddon* Addon) {
-                        if (ItemAddon->HasFlag(EGameplayModifierFlag::VE_DoNotLoseItemOnUse) == true)
-                        {
-                            return true;
-                        }
-                        return false;
-                    });
-
-                    for (int32 i = 0; i < AddonsToRemove.Num(); i++)
+                    if (Addon->HasFlag(EGameplayModifierFlag::VE_DoNotLoseItemOnUse) == true)
                     {
-                        UItemAddon* Addon = AddonsToRemove[i];
-                        if (Addon != nullptr)
-                        {
-                            Item->Authority_RemoveItemAddon(Addon);
-                        }
+                        return true;
                     }
+                    return false;
+                });
+
+                for (int32 i = 0; i < addons.Num(); i++)
+                {
+                    item->Authority_RemoveItemAddon(addons[i]);
                 }
             }
         }
     }
 }
+
+// starts at line 2227
 void ADBDPlayer::AddToInventory(ACollectable* item)
 {
     if (item != nullptr)
     {
-        if (IsValid(item) == true)
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            if (this->Role == 3)
+            if (this->Role == ROLE_Authority)
             {
                 this->Multicast_AddToInventory(item);
             }
         }
     }
 }
+
+// starts at line 2235
 void ADBDPlayer::Multicast_AddToInventory_Implementation(ACollectable* item)
 {
     if (item != nullptr)
     {
-        if (!item->IsPendingKill() && !item->IsActorBeingDestroyed())
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
             this->Inventory.AddUnique(item);
-
             this->UpdateLoadoutFromInventory();
         }
     }
 }
+
+// starts at line 2244
 void ADBDPlayer::AddPerk(UPerk* perk)
 {
     if (perk != nullptr)
@@ -2438,6 +2156,8 @@ void ADBDPlayer::AddPerk(UPerk* perk)
         }
     }
 }
+
+// starts at line 2252
 void ADBDPlayer::AddStatusEffect(UStatusEffect* statusEffect)
 {
     if (statusEffect != nullptr)
@@ -2448,73 +2168,72 @@ void ADBDPlayer::AddStatusEffect(UStatusEffect* statusEffect)
         }
     }
 }
-void ADBDPlayer::RemoveStatusEffect(UStatusEffect* StatusEffect)
-{
-    if (StatusEffect != nullptr)
-    {
-        if (IsValid(StatusEffect))
-        {
-            this->_statusEffects.RemoveSwap(StatusEffect);
 
-            StatusEffect->DestroyComponent(false);
+// starts at line 2260
+void ADBDPlayer::RemoveStatusEffect(UStatusEffect* statusEffect)
+{
+    if (statusEffect != nullptr)
+    {
+        if (IsValid(statusEffect) == true)
+        {
+            this->_statusEffects.RemoveSwap(statusEffect);
+            statusEffect->DestroyComponent(false);
         }
     }
 }
+
+// starts at line 2269
 bool ADBDPlayer::HasStatusEffect(FName statusEffectID) const
 {
-    for (int32_t i = 0; i < this->_statusEffects.Num(); ++i)
+    for (int32 i = 0; i < this->_statusEffects.Num(); ++i)
     {
-        UStatusEffect* StatusEffect = this->_statusEffects[i];
-
-        if (StatusEffect != nullptr)
+        UStatusEffect* statusEffect = this->_statusEffects[i];
+        if (statusEffect->ID == statusEffectID)
         {
-            if (StatusEffect->ID == statusEffectID)
-            {
-                return true;
-            }
+            return true;
         }
     }
 
     return false;
 }
-void ADBDPlayer::RemoveFromInventory(ACollectable* Item)
+
+// starts at line 2274
+void ADBDPlayer::RemoveFromInventory(ACollectable* item)
 {
-    if (Item != nullptr)
+    if (item != nullptr)
     {
-        if (IsValid(Item) && Item->bActorIsBeingDestroyed == false)
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
             if (this->Role == ROLE_Authority)
             {
-                this->Multicast_RemoveFromInventory(Item);
+                this->Multicast_RemoveFromInventory(item);
             }
         }
     }
 }
+
+// starts at line 2283
 void ADBDPlayer::Multicast_RemoveFromInventory_Implementation(ACollectable* item)
 {
     if (item != nullptr)
     {
-        if (IsValid(item) == true && item->bActorIsBeingDestroyed == false)
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
             if (item->IsInUse == true && this->Inventory.Num() > 0)
             {
-                ACollectable* currentItem = this->Inventory[0];
-
-                if (currentItem != nullptr)
+                if (this->Inventory[0] != nullptr && this->Inventory[0]->IsEquipped() == true)
                 {
-                    if (currentItem->IsEquipped() == true)
-                    {
-                        currentItem->UseReleased();
-                    }
+                    this->Inventory[0]->UseReleased();
                 }
             }
 
             this->Inventory.RemoveSingle(item);
-
             this->UpdateLoadoutFromInventory();
         }
     }
 }
+
+// starts at line 2297
 void ADBDPlayer::ClearAndDestroyInventory()
 {
     if (this->Role == ROLE_Authority)
@@ -2522,114 +2241,102 @@ void ADBDPlayer::ClearAndDestroyInventory()
         this->Multicast_ClearAndDestroyInventory();
     }
 }
+
+// starts at line 2306
 void ADBDPlayer::Multicast_ClearAndDestroyInventory_Implementation()
 {
-    for (int32 i = 0; i < this->Inventory.Num(); i++)
+    for (ACollectable* Item : this->Inventory)
     {
-        AActor* Item = this->Inventory[i];
-
-        if (Item != nullptr)
-        {
-            Item->Destroy(false, true);
-        }
+        Item->Destroy(false, true);
     }
 
     this->Inventory.Empty();
-
     this->UpdateLoadoutFromInventory();
 }
+
+// starts at line 2318
 void ADBDPlayer::Collect(ACollectable* item)
 {
-    if (!IsValid(item))
+    if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
     {
-        return;
-    }
-
-    if (this->Role == ROLE_Authority)
-    {
-        if (this->Inventory.Num() > 0)
+        if (this->Role == ROLE_Authority)
         {
-            bool bShouldDrop = true;
-
-            if (item->ItemID == BEARTRAP_ID)
+            if (this->Inventory.Num() > 0)
             {
-                if (this->ArePlayersHandsFullOfBearTraps() == false)
+                if (item->ItemID != BEARTRAP_ID || this->ArePlayersHandsFullOfBearTraps() == true)
                 {
-                    bShouldDrop = false;
+                    FVector DropLocation = item->_lastValidGroundAnchorPosition;
+                    FRotator DropRotation = FRotator::ZeroRotator;
+
+                    ACollectable* ItemToDrop = nullptr;
+                    if (this->Inventory.Num() > 0)
+                    {
+                        ItemToDrop = this->Inventory[0];
+                    }
+
+                    this->Drop(ItemToDrop, DropLocation, DropRotation, false, false);
                 }
             }
 
-            if (bShouldDrop)
+            item->Authority_Collected(this);
+            this->AddToInventory(item);
+
+            ACollectable* PrimaryItem = nullptr;
+            if (this->Inventory.Num() > 0)
             {
-                FVector DropLocation = item->_lastValidGroundAnchorPosition;
-
-                FRotator DropRotation = FRotator::ZeroRotator;
-
-                ACollectable* ItemToDrop = nullptr;
-                if (this->Inventory.Num() > 0)
-                {
-                    ItemToDrop = this->Inventory[0];
-                }
-
-                this->Drop(ItemToDrop, DropLocation, DropRotation, false, false);
+                PrimaryItem = this->Inventory[0];
             }
-        }
 
-        item->Authority_Collected(this);
-
-        this->AddToInventory(item);
-
-        ACollectable* PrimaryItem = nullptr;
-        if (this->Inventory.Num() > 0)
-        {
-            PrimaryItem = this->Inventory[0];
-        }
-
-        if (item != PrimaryItem)
-        {
-            item->Store();
+            if (item != PrimaryItem)
+            {
+                item->Store();
+            }
         }
     }
 }
+
+// starts at line 2340
 void ADBDPlayer::Drop(ACollectable* item, const FVector& location, const FRotator& rotation, bool onDeath, bool adjustToGround)
 {
     if (item != nullptr)
     {
-        if (item->IsValidLowLevel() == true && item->bActorIsBeingDestroyed == false)
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
             if (this->Role == ROLE_Authority)
             {
                 if (item->Authority_TryConsumeAddonDropProtection(onDeath) == false)
                 {
                     item->Authority_Dropped(location, rotation, this, adjustToGround);
-
                     this->RemoveFromInventory(item);
                 }
             }
         }
     }
 }
+
+// starts at line 2349
 void ADBDPlayer::StartDrop(ACollectable* item)
 {
     if (item != nullptr)
     {
-        if (this->HasAuthority())
+        if (this->Role == ROLE_Authority)
         {
             item->Authority_StartDrop();
         }
     }
 }
-void ADBDPlayer::TryDropCurrentItemOnDeath(const FVector& Location, const FRotator& Rotation)
+
+// starts at line 2357
+void ADBDPlayer::TryDropCurrentItemOnDeath(const FVector& location, const FRotator& rotation)
 {
-    if (this->HasAuthority())
+    if (this->Role == ROLE_Authority)
     {
         if (this->Inventory.Num() > 0)
         {
             ACollectable* CurrentItem = this->Inventory[0];
-
-            if (IsValid(CurrentItem))
+            if (IsValid(CurrentItem) == true && CurrentItem->IsActorBeingDestroyed() == false && IsValid(CurrentItem) == true)
             {
-                this->Drop(CurrentItem, Location, Rotation, true, true);
+                this->Drop(CurrentItem, location, rotation, true, true);
             }
         }
     }
@@ -2638,272 +2345,244 @@ void ADBDPlayer::TryDropCurrentItemOnDeath(const FVector& Location, const FRotat
         if (this->Inventory.Num() > 0)
         {
             ACollectable* CurrentItem = this->Inventory[0];
-
-            if (IsValid(CurrentItem))
+            if (IsValid(CurrentItem) == true && CurrentItem->IsActorBeingDestroyed() == false && IsValid(CurrentItem) == true)
             {
-                this->Server_Drop(CurrentItem, Location, Rotation, true);
+                this->Server_Drop(CurrentItem, location, rotation, true);
             }
         }
     }
 }
-void ADBDPlayer::Server_Drop_Implementation(ACollectable* Item, const FVector& Location, const FRotator& Rotation, bool OnDeath)
+
+// starts at line 2375
+void ADBDPlayer::Server_Drop_Implementation(ACollectable* item, const FVector& location, const FRotator& rotation, bool onDeath)
 {
     if (this->Inventory.Num() > 0)
     {
         ACollectable* ItemToDrop = this->Inventory[0];
-
         if (ItemToDrop != nullptr)
         {
-            if (IsValid(ItemToDrop) && ItemToDrop->bActorIsBeingDestroyed == false)
+            if (IsValid(ItemToDrop) == true && ItemToDrop->IsActorBeingDestroyed() == false && IsValid(ItemToDrop) == true)
             {
-                this->Drop(ItemToDrop, Location, Rotation, OnDeath, true);
+                this->Drop(ItemToDrop, location, rotation, onDeath, true);
             }
         }
     }
 }
+
+// starts at line 2393
 void ADBDPlayer::Server_SendSecondaryActionPressed_Implementation()
 {
-    if (this->_interactionHandler != nullptr)
+    if (this->_interactionHandler->_requestedInteraction != nullptr)
     {
-        if (this->_interactionHandler->_requestedInteraction != nullptr)
-        {
-            this->_interactionHandler->SecondaryActionInteractionPressDelegate.ExecuteIfBound();
-        }
+        this->_interactionHandler->SecondaryActionInteractionPressDelegate.ExecuteIfBound();
     }
 }
+
+// starts at line 2406
 void ADBDPlayer::ClientCheatGhost()
 {
     if (this->CharacterMovement != nullptr)
     {
-        bool bShouldGhost = (this->CharacterMovement->bCheatFlying == 0);
-
-        this->Server_Ghost(bShouldGhost);
+        this->Server_Ghost(this->CharacterMovement->bCheatFlying == 0);
     }
 }
+
+// starts at line 2415
 void ADBDPlayer::Server_Ghost_Implementation(bool ghost)
 {
     this->Multicast_Ghost_Implementation(ghost);
-
     this->Multicast_Ghost(ghost);
 }
-void ADBDPlayer::Multicast_Ghost_Implementation(bool bGhost)
+
+// starts at line 2425
+void ADBDPlayer::Multicast_Ghost_Implementation(bool ghost)
 {
-    this->SetActorEnableCollision(!bGhost);
+    this->SetActorEnableCollision(!ghost);
 
     if (this->CharacterMovement != nullptr)
     {
-        this->CharacterMovement->bCheatFlying = bGhost;
-
-        EMovementMode NewMode = bGhost ? MOVE_Flying : MOVE_Walking;
-
-        this->CharacterMovement->SetMovementMode(NewMode, 0);
+        this->CharacterMovement->bCheatFlying = ghost;
+        this->CharacterMovement->SetMovementMode(ghost ? MOVE_Flying : MOVE_Walking, 0);
     }
 }
+
+// starts at line 2439
 bool ADBDPlayer::TryFireScoreEvent(EDBDScoreTypes scoreType, float percentToAward, bool redirectToGameEventSystem)
 {
-    ADBDPlayerState* DBDPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
 
-    if (this->HasAuthority())
+    if (this->Role == ROLE_Authority)
     {
-        if (DBDPlayerState != nullptr && IsValid(DBDPlayerState))
+        if (dbdPlayerState != nullptr)
         {
-            DBDPlayerState->FireScoreEvent(scoreType, percentToAward, redirectToGameEventSystem);
+            if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
+            {
+                dbdPlayerState->FireScoreEvent(scoreType, percentToAward, redirectToGameEventSystem);
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// starts at line 2450
+bool ADBDPlayer::Authority_TryForceEndOngoingScoreEvent(EDBDScoreTypes scoreType)
+{
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+
+    if (this->Role == ROLE_Authority)
+    {
+        if (dbdPlayerState != nullptr)
+        {
+            if (IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
+            {
+                dbdPlayerState->Authority_ForceEndOngoingScoreEvent(scoreType);
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// starts at line 2461
+bool ADBDPlayer::Authority_TryForceCancelOngoingScoreEvent(EDBDScoreTypes scoreType)
+{
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+
+    if (this->Role == ROLE_Authority && dbdPlayerState != nullptr && IsValid(dbdPlayerState) == true && dbdPlayerState->IsActorBeingDestroyed() == false && IsValid(dbdPlayerState) == true)
+    {
+        dbdPlayerState->_ongoingScoreEvents.RemoveAll([scoreType](const FOngoingScoreData& scoreData)
+        {
+            return scoreData.ScoreType == scoreType;
+        });
+
+        return true;
+    }
+
+    return false;
+}
+
+// starts at line 2472
+UPlayerInteractionHandler* ADBDPlayer::GetPlayerInteractionHandler() const
+{
+    return this->_interactionHandler;
+}
+
+// starts at line 2477
+UPerkManager* ADBDPlayer::GetPerkManager() const
+{
+    return this->_perkManager;
+}
+
+// starts at line 2482
+bool ADBDPlayer::HasAnimMontageEnded() const
+{
+    return this->MontageEndEvent->_events.Num() > 0;
+}
+
+// starts at line 2487
+bool ADBDPlayer::HasInteractionCancelledEvent() const
+{
+    return this->InteractionCancelledEvent->_events.Num() > 0;
+}
+
+// starts at line 2492
+EAttackType ADBDPlayer::GetAttackMontageEvent() const
+{
+    TArray<EAttackType> attackEvents;
+
+    if (this->AttackMontageEvent->_eventBuffer.Num() > 0)
+    {
+        attackEvents = this->AttackMontageEvent->_eventBuffer;
+        this->AttackMontageEvent->_eventBuffer.Empty();
+        return attackEvents[0];
+    }
+
+    return EAttackType::VE_None;
+}
+
+// starts at line 2503
+EInteractionAnimation ADBDPlayer::GetCurrentInteractionAnimation() const
+{
+    return this->_interactionAnimation;
+}
+
+// starts at line 2508
+UInteractionDefinition* ADBDPlayer::GetCurrentInteraction() const
+{
+    if (IsValid(this->_interactionHandler) == true)
+    {
+        return this->_interactionHandler->_currentInteraction;
+    }
+
+    return nullptr;
+}
+
+// starts at line 2517
+void ADBDPlayer::SetCurrentInteractionAnimation(EInteractionAnimation anim)
+{
+    this->_interactionAnimation = anim;
+}
+
+// starts at line 2522
+void ADBDPlayer::OnCurrentMontageComplete(UAnimMontage* MontageAsset, bool interrupted)
+{
+    this->OnMontageEndDelegate.ExecuteIfBound(MontageAsset, interrupted);
+    this->MontageEndEvent->Send(true);
+}
+
+// starts at line 2528
+void ADBDPlayer::OnCurrentMontageBlendingOut(UAnimMontage* MontageAsset, bool interrupted)
+{
+    this->OnMontageBlendingOutDelegate.ExecuteIfBound(MontageAsset, interrupted);
+}
+
+// starts at line 2533
+void ADBDPlayer::DebugPrint(const FString& InString) const
+{
+    UE_LOG(Interaction, Verbose, TEXT("___ %s ____ "), *InString);
+}
+
+// starts at line 2538
+bool ADBDPlayer::IsStrafing() const
+{
+    if (this->CharacterMovement != nullptr)
+    {
+        UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(this->CharacterMovement);
+        if (DBDMovement->_allowNavigation == true && this->IsUsingStrafeItem() == true)
+        {
             return true;
         }
     }
 
     return false;
 }
-bool ADBDPlayer::Authority_TryForceEndOngoingScoreEvent(EDBDScoreTypes scoreType)
-{
-    if (this->Role == ROLE_Authority)
-    {
-        ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
 
-        if (dbdPlayerState != nullptr)
-        {
-            if (IsValid(dbdPlayerState) == true)
-            {
-                dbdPlayerState->Authority_ForceEndOngoingScoreEvent(scoreType);
-
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-bool ADBDPlayer::Authority_TryForceCancelOngoingScoreEvent(EDBDScoreTypes scoreType)
-{
-    if (this->Role == ENetRole::ROLE_Authority)
-    {
-        ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-        if (dbdPlayerState != nullptr)
-        {
-            if (IsValid(dbdPlayerState) == true)
-            {
-                dbdPlayerState->_ongoingScoreEvents.RemoveAll([scoreType](const FOngoingScoreData& scoreData)
-                {
-                    return scoreData.ScoreType == scoreType;
-                });
-
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-UPlayerInteractionHandler* ADBDPlayer::GetPlayerInteractionHandler() const
-{
-    return this->_interactionHandler;
-}
-UPerkManager* ADBDPlayer::GetPerkManager() const
-{
-    return this->_perkManager;
-}
-bool ADBDPlayer::HasAnimMontageEnded() const
-{
-
-    if (this->MontageEndEvent->_events.Num() > 0)
-    {
-        return true;
-    }
-
-    return false;
-}
-bool ADBDPlayer::HasInteractionCancelledEvent() const
-{
-    if (this->InteractionCancelledEvent->Num() > 0)
-    {
-        return true;
-    }
-
-    return false;
-}
-EAttackType ADBDPlayer::GetAttackMontageEvent() const
-{
-    ConsumableEvent<EAttackType>* EventObject = this->AttackMontageEvent.Get();
-
-    if (EventObject != nullptr)
-    {
-        if (EventObject->_eventBuffer.Num() > 0)
-        {
-            EAttackType Result = EventObject->_eventBuffer[0];
-
-            EventObject->_eventBuffer.Empty();
-
-            return Result;
-        }
-    }
-
-    return EAttackType::VE_None;
-}
-EInteractionAnimation ADBDPlayer::GetCurrentInteractionAnimation() const
-{
-    return this->_interactionAnimation;
-}
-UInteractionDefinition* ADBDPlayer::GetCurrentInteraction() const
-{
-    UPlayerInteractionHandler* Handler = this->_interactionHandler;
-
-    if (Handler != nullptr)
-    {
-        if (Handler->IsValidLowLevel() == true)
-        {
-            return Handler->_currentInteraction;
-        }
-    }
-
-    return nullptr;
-}
-void ADBDPlayer::SetCurrentInteractionAnimation(EInteractionAnimation Anim)
-{
-    this->_interactionAnimation = Anim;
-}
-void ADBDPlayer::OnCurrentMontageComplete(UAnimMontage* MontageAsset, bool interrupted)
-{
-    this->OnMontageEndDelegate.ExecuteIfBound(MontageAsset, interrupted);
-
-    if (this->MontageEndEvent.IsValid() == true)
-    {
-        PollableEvent<bool>* endEvent = this->MontageEndEvent.Get();
-
-        if (endEvent != nullptr)
-        {
-            endEvent->Send(true);
-        }
-    }
-}
-void ADBDPlayer::OnCurrentMontageBlendingOut(UAnimMontage* MontageAsset, bool interrupted)
-{
-    this->OnMontageBlendingOutDelegate.ExecuteIfBound(MontageAsset, interrupted);
-}
-void ADBDPlayer::DebugPrint(const FString& InString)
-{
-
-    UE_LOG(LogInteraction, VeryVerbose, TEXT("___ %s ____ "), *InString);
-}
-bool ADBDPlayer::IsStrafing() const
-{
-    UCharacterMovementComponent* MovementComponent = this->CharacterMovement;
-
-    if (MovementComponent != nullptr)
-    {
-        UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(MovementComponent);
-
-        if (DBDMovement != nullptr)
-        {
-            bool bAllowNavigation = DBDMovement->_allowNavigation;
-
-            if (bAllowNavigation)
-            {
-                if (this->IsUsingStrafeItem())
-                {
-                    return true;
-                }
-            }
-        }
-    }
-
-    return false;
-}
+// starts at line 2543
 bool ADBDPlayer::IsUsingStrafeItem() const
 {
     if (this->Inventory.Num() > 0)
     {
-        ACollectable* CurrentItem = this->Inventory[0];
-
-        if (CurrentItem != nullptr)
+        ACollectable* item = this->Inventory[0];
+        if (IsValid(item) == true && item->IsActorBeingDestroyed() == false && IsValid(item) == true)
         {
-            if (CurrentItem->IsPendingKill() == false && CurrentItem->IsActorBeingDestroyed() == false)
+            if (item->StrafeOnUse == true && item->IsInUse == true)
             {
-
-                bool bCanStrafe = CurrentItem->StrafeOnUse;
-
-                bool bIsUsing = CurrentItem->IsInUse;
-
-                if (bCanStrafe && bIsUsing)
-                {
-                    return true;
-                }
+                return true;
             }
         }
     }
 
     return false;
 }
+
+// starts at line 2553
 void ADBDPlayer::UpdateStrafeCamera(float DeltaSeconds)
 {
     USpringArmComponent* CameraBoom = this->CameraBoom;
-
-    if (CameraBoom == nullptr)
-    {
-        return;
-    }
-
-    if (CameraBoom->IsValidLowLevel() == false)
+    if (IsValid(CameraBoom) == false)
     {
         return;
     }
@@ -2916,7 +2595,6 @@ void ADBDPlayer::UpdateStrafeCamera(float DeltaSeconds)
     {
         float CurrentFraction = this->_strafeOffsetUpdateAlpha / this->kStrafeOffsetUpdateDuration;
         float Progress = 1.0f - CurrentFraction;
-
         float EasedAlpha = 0.0f;
         float ScaledProgress = Progress * 2.0f;
 
@@ -2936,19 +2614,19 @@ void ADBDPlayer::UpdateStrafeCamera(float DeltaSeconds)
         NewSocketOffset.Z = FMath::Lerp(this->_startStrafeOffset.Z, this->_targetStrafeOffset.Z, EasedAlpha);
 
         CameraBoom->SocketOffset = NewSocketOffset;
-
         this->_strafeOffsetUpdateAlpha = FMath::Max(this->_strafeOffsetUpdateAlpha - DeltaSeconds, 0.0f);
     }
 }
+
+// starts at line 2574
 bool ADBDPlayer::CheckTransitionInteraction()
 {
     UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
 
-    if (InteractionHandler->_hasInteractionRequest)
+    if (InteractionHandler->_hasInteractionRequest == true)
     {
         UInteractionDefinition* RequestedInteraction = InteractionHandler->_requestedInteraction;
-
-        if (IsValid(RequestedInteraction))
+        if (IsValid(RequestedInteraction) == true)
         {
             return RequestedInteraction->IsInteractionPossible(this, InteractionHandler->_requestedInteractionType, true);
         }
@@ -2956,15 +2634,16 @@ bool ADBDPlayer::CheckTransitionInteraction()
 
     return false;
 }
+
+// starts at line 2592
 bool ADBDPlayer::CheckTransitionInterrupting() const
 {
     UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
 
-    if (InteractionHandler->_hasInterruptionRequest)
+    if (InteractionHandler->_hasInterruptionRequest == true)
     {
         UInterruptionDefinition* RequestedInterruption = InteractionHandler->_requestedInterruptionDefinition;
-
-        if (IsValid(RequestedInterruption))
+        if (IsValid(RequestedInterruption) == true)
         {
             return true;
         }
@@ -2972,6 +2651,8 @@ bool ADBDPlayer::CheckTransitionInterrupting() const
 
     return false;
 }
+
+// starts at line 2601
 bool ADBDPlayer::CheckTransitionAttack(EAttackType attackType) const
 {
     PollableEvent<EAttackType>* EventPtr = this->AttackEvent.Get();
@@ -2988,6 +2669,8 @@ bool ADBDPlayer::CheckTransitionAttack(EAttackType attackType) const
 
     return false;
 }
+
+// starts at line 2612
 bool ADBDPlayer::CheckTransitionBlink() const
 {
     PollableEvent<bool>* EventPtr = this->BlinkEvent.Get();
@@ -2999,175 +2682,163 @@ bool ADBDPlayer::CheckTransitionBlink() const
 
     return EventPtr->_events[0];
 }
+
+// starts at line 2623
 void ADBDPlayer::SetPawnAuthoritativeMovement(bool enabled)
 {
-    UE_LOG(AuthoritativeMovement, Verbose, TEXT("%s AuthoritativeMovement set to %s"),
-        *this->GetName(),
-        enabled ? TEXT("True") : TEXT("False"));
-
+    UE_LOG(AuthoritativeMovement, Log, TEXT("%s AuthoritativeMovement set to %s"), *this->GetName(), dbd::ToTCHAR(enabled));
     this->SetAuthoritativeMovementFlag(EAuthoritativeMovementFlag::INTERACTION, enabled);
 }
-void ADBDPlayer::SetAuthoritativeMovementFlag(EAuthoritativeMovementFlag FlagIndex, bool Enabled)
-{
-    int32 FlagMask = 1 << (int32)FlagIndex;
 
-    if (Enabled)
+// starts at line 2630
+void ADBDPlayer::SetAuthoritativeMovementFlag(EAuthoritativeMovementFlag flagIndex, bool enabled)
+{
+    int32 flagMask = 1 << (int32)flagIndex;
+
+    if (enabled == false)
     {
-        this->_authoritativeMovementFlags._flags |= FlagMask;
+        this->_authoritativeMovementFlags._flags &= ~flagMask;
     }
     else
     {
-        this->_authoritativeMovementFlags._flags &= ~FlagMask;
+        this->_authoritativeMovementFlags._flags |= flagMask;
     }
 
-    if (UE_LOG_ACTIVE(AuthoritativeMovement, Verbose))
+    for (int32 i = 0; i < 5; i++)
     {
-        for (int32 i = 0; i < 5; i++)
+        if (UE_LOG_ACTIVE(AuthoritativeMovement, Verbose))
         {
             bool bIsSet = (this->_authoritativeMovementFlags._flags & (1 << i)) != 0;
-
             UE_LOG(AuthoritativeMovement, Verbose, TEXT("[%s] %s set to %s"),
                 *this->GetName(),
-                *EnumToString((EAuthoritativeMovementFlag)i),
-                bIsSet ? TEXT("True") : TEXT("False"));
+                *Enum::ToString((EAuthoritativeMovementFlag)i),
+                dbd::ToTCHAR(bIsSet));
         }
     }
 
-    bool bAnyFlagSet = (this->_authoritativeMovementFlags._flags != 0);
+    this->_authoritativeMovementComponent->SetEnabled(this->_authoritativeMovementFlags._flags != 0);
 
-    if (this->_authoritativeMovementComponent != nullptr)
-    {
-        this->_authoritativeMovementComponent->SetEnabled(bAnyFlagSet);
-    }
-
-    ECollisionResponse NewResponse = this->GetPawnCollisionChannel();
-
-    if (this->CapsuleComponent != nullptr)
-    {
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, NewResponse);
-    }
+    ECollisionResponse newResponse = this->GetPawnCollisionChannel();
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, newResponse);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, newResponse);
 }
+
+// starts at line 2653
 void ADBDPlayer::OnInteractionZoneOverlap(UInteractionDefinition* interactionDef, bool overlapping)
 {
     if (this->IsLocallyControlled() == true)
     {
-        UPlayerInteractionHandler* interactionHandler = this->_interactionHandler;
-
-        if (interactionHandler != nullptr)
+        if (overlapping == false)
         {
-            if (overlapping == true)
-            {
-                interactionHandler->AddInteraction(interactionDef);
-            }
-            else
-            {
-                interactionHandler->RemoveInteraction(interactionDef);
-            }
+            this->_interactionHandler->RemoveInteraction(interactionDef);
+        }
+        else
+        {
+            this->_interactionHandler->AddInteraction(interactionDef);
         }
     }
 
     this->OnInteractionZoneOverlapDelegate.ExecuteIfBound(interactionDef, overlapping);
 }
-void ADBDPlayer::SetGuidingPlayer(ADBDPlayer* GuidingPlayer)
+
+// starts at line 2670
+UCustomizedSkeletalMesh* ADBDPlayer::GetCustomizedSkeletalMesh_Implementation()
 {
-    this->_guidingPlayer = GuidingPlayer;
+    return nullptr;
+}
 
-    if (UE_LOG_ACTIVE(Interaction, Verbose))
+// starts at line 2675
+void ADBDPlayer::SetGuidingPlayer(ADBDPlayer* guidingPlayer)
+{
+    this->_guidingPlayer = guidingPlayer;
+
+    if (UE_LOG_ACTIVE(Interaction, Log))
     {
-        FString GuidingPlayerName = TEXT("Null");
-
-        if (GuidingPlayer != nullptr && IsValid(GuidingPlayer) && !GuidingPlayer->bActorIsBeingDestroyed)
-        {
-            if (GuidingPlayer->IsValidImpl())
-            {
-                GuidingPlayerName = GuidingPlayer->GetName();
-            }
-        }
-
-        UE_LOG(Interaction, Verbose, TEXT("[%s] SetGuidingPlayer [%s]"), *this->GetName(), *GuidingPlayerName);
+        UE_LOG(Interaction, Log, TEXT("[%s] SetGuidingPlayer [%s]"),
+            *this->GetName(),
+            (IsValid(guidingPlayer) == true && guidingPlayer->IsActorBeingDestroyed() == false && IsValid(guidingPlayer) == true && guidingPlayer->IsValidImpl() == true)
+                ? *this->_guidingPlayer->GetName()
+                : TEXT("Null"));
     }
 }
+
+// starts at line 2681
 ADBDPlayer* ADBDPlayer::GetGuidingPlayer() const
 {
     return this->_guidingPlayer;
 }
+
+// starts at line 2686
 float ADBDPlayer::GetPercentMovementSpeed() const
 {
-    float MaxSpeed = this->GetMaximumMovementSpeed();
+    float maxSpeed = this->GetMaximumMovementSpeed();
 
     if (this->_inParadise)
     {
         return 1.0f;
     }
 
-    if (MaxSpeed > 0.0f)
+    if (maxSpeed > 0.0f)
     {
-        FVector Velocity = this->GetVelocity();
-
-        float CurrentSpeed2D = Velocity.Size2D();
-
-        return CurrentSpeed2D / MaxSpeed;
+        return this->GetVelocity().Size2D() / maxSpeed;
     }
 
     return 0.0f;
 }
+
+// starts at line 2702
 bool ADBDPlayer::GetIsBeyondCrouchWalkSpeed() const
 {
     return this->GetPercentMovementSpeed() > 0.2f;
 }
+
+// starts at line 2707
 bool ADBDPlayer::ShouldFall() const
 {
-    FCollisionShape CollisionShape = this->CapsuleComponent->GetCollisionShape();
+    FCollisionShape CollisionHitShape = this->CapsuleComponent->GetCollisionShape();
+    FVector collisionStart = this->GetActorLocation();
+    FVector collisionEnd = collisionStart - (this->GetActorUpVector() * this->MinFallHeight);
 
-    FVector Start = this->GetActorLocation();
-
-    FVector End = Start - (this->GetActorUpVector() * this->MinFallHeight);
-
-    FCollisionQueryParams Params;
-    Params.AddIgnoredActor(this);
-    Params.bFindInitialOverlaps = true;
+    FCollisionQueryParams CollisionParams;
+    CollisionParams.AddIgnoredActor(this);
 
     FHitResult OutHit;
 
-    bool bHit = this->GetWorld()->SweepSingleByChannel(
+    return !this->GetWorld()->SweepSingleByChannel(
         OutHit,
-        Start,
-        End,
+        collisionStart,
+        collisionEnd,
         this->GetActorQuat(),
         ECollisionChannel::ECC_GameTraceChannel18,
-        CollisionShape,
-        Params,
+        CollisionHitShape,
+        CollisionParams,
         FCollisionResponseParams::DefaultResponseParam
     );
-
-    return !bHit;
 }
+
+// starts at line 2742
 FRotator ADBDPlayer::GetPlayerDirection() const
 {
-    USceneComponent* RootComp = this->GetRootComponent();
-
-    return this->GetActorRotation();
+    return this->RootComponent->GetComponentRotation();
 }
+
+// starts at line 2746
 void ADBDPlayer::SetPlayerDirection(FRotator rotation)
 {
     this->SetActorRotation(rotation, ETeleportType::None);
 
     if (this->bUseControllerRotationYaw)
     {
-        ADBDPlayerController* PlayerController = this->GetPlayerController();
-
-        if (PlayerController != nullptr && IsValid(PlayerController) && !PlayerController->bActorIsBeingDestroyed)
+        if (IsValid(this->GetPlayerController()) == true && this->GetPlayerController()->IsActorBeingDestroyed() == false && IsValid(this->GetPlayerController()) == true)
         {
-            FRotator ControlRotation = PlayerController->GetControlRotation();
-
-            ControlRotation.Yaw = rotation.Yaw;
-
-            PlayerController->SetControlRotation(ControlRotation);
+            FRotator controlRotation = this->GetPlayerController()->GetControlRotation();
+            controlRotation.Yaw = rotation.Yaw;
+            this->GetPlayerController()->SetControlRotation(controlRotation);
         }
     }
 }
+
+// starts at line 2760
 void ADBDPlayer::UpdatePlayerCamera()
 {
     if (this->IsLocallyControlled() == false)
@@ -3176,70 +2847,62 @@ void ADBDPlayer::UpdatePlayerCamera()
         return;
     }
 
-    ADBDPlayerController* PlayerController = this->GetPlayerController();
+    int32 SizeX;
+    int32 SizeY;
+    this->GetPlayerController()->GetViewportSize(SizeX, SizeY);
 
-    int32 SizeX = 0;
-    int32 SizeY = 0;
-
-    if (PlayerController != nullptr)
+    if ((float)SizeX / (float)SizeY != this->_screenAspectRatio)
     {
-        PlayerController->GetViewportSize(SizeX, SizeY);
+        this->Server_UpdateScreenAspectRatio((float)SizeX / (float)SizeY);
     }
 
-    if (SizeY != 0)
-    {
-        float CurrentAspectRatio = (float)SizeX / (float)SizeY;
+    TInlineComponentArray<UCameraComponent*> Cameras;
+    this->GetComponents(Cameras);
 
-        if (CurrentAspectRatio != this->_screenAspectRatio)
+    for (UCameraComponent* CameraComponent : Cameras)
+    {
+        if (CameraComponent != nullptr && CameraComponent->bIsActive == true)
         {
-            this->Server_UpdateScreenAspectRatio(CurrentAspectRatio);
+            this->_cachedPlayerCamera = CameraComponent;
+            return;
         }
     }
 
-    TArray<UCameraComponent*, TInlineAllocator<24>> CameraComponents;
-    this->GetComponents(CameraComponents);
-
-    UCameraComponent* TargetCamera = nullptr;
-
-    for (UCameraComponent* Component : CameraComponents)
-    {
-        if (Component->bIsActive == true)
-        {
-            TargetCamera = Component;
-            break;
-        }
-    }
-
-    if (TargetCamera != nullptr)
-    {
-        this->_cachedPlayerCamera = TargetCamera;
-    }
-    else
-    {
-        this->_cachedPlayerCamera.Reset();
-    }
+    this->_cachedPlayerCamera.Reset();
 }
-UObject* ADBDPlayer::GetPlayerCamera() const
+
+// starts at line 2785
+UCameraComponent* ADBDPlayer::GetPlayerCamera() const
 {
     return this->_cachedPlayerCamera.Get();
 }
+
+// starts at line 2790
 void ADBDPlayer::Server_UpdateScreenAspectRatio_Implementation(const float value)
 {
     this->_screenAspectRatio = value;
 }
+
+// starts at line 2800
 float ADBDPlayer::GetCameraAspectRatio() const
 {
     return this->_screenAspectRatio;
 }
+
+// starts at line 2805
 void ADBDPlayer::SetMontageMode(bool montageMode)
 {
     this->_isMontageMode = montageMode;
 }
-bool ADBDPlayer::CanAuthoritativePush()
+
+// starts at line 2820
+bool ADBDPlayer::CanAuthoritativePush() const
 {
     return (this->_authoritativeMovementFlags._flags & 0x0F) != 0;
 }
-bool ADBDPlayer::CanBeAuthoritativePushed()
+
+// starts at line 2827
+bool ADBDPlayer::CanBeAuthoritativePushed() const
 {
     return (this->_authoritativeMovementFlags._flags == 0)
         && (this->GetPawnCollisionChannel() == ECR_Block)
@@ -3247,285 +2910,277 @@ bool ADBDPlayer::CanBeAuthoritativePushed()
         && (this->IsSnapping() == false)
         && (this->_isInterrupting == false);
 }
+
+// starts at line 2832
 void ADBDPlayer::ClampPitch()
 {
-    if (this->IsLocallyControlled())
+    if (this->IsLocallyControlled() == false)
     {
-        AController* CurrentController = this->Controller;
-
-        if (CurrentController != nullptr)
-        {
-            FRotator Rotation = CurrentController->GetControlRotation();
-
-            Rotation.Pitch = FMath::ClampAngle(Rotation.Pitch, this->PitchLimitLower, this->PitchLimitUpper);
-
-            CurrentController->SetControlRotation(Rotation);
-        }
+        return;
     }
+
+    if (this->Controller == nullptr)
+    {
+        return;
+    }
+
+    FRotator controlRotation = this->Controller->GetControlRotation();
+    float clampedPitch = FMath::ClampAngle(controlRotation.Pitch, this->PitchLimitLower, this->PitchLimitUpper);
+    controlRotation.Pitch = clampedPitch;
+    this->Controller->SetControlRotation(controlRotation);
 }
-FAnimData* ADBDPlayer::GetAnimData()
+
+// starts at line 2849
+FAnimData& ADBDPlayer::GetAnimData()
 {
-    return &this->_animData;
+    return this->_animData;
 }
+
+// starts at line 2854
 void ADBDPlayer::Server_TeleportTo_Implementation(const FVector& DestLocation, const FRotator& DestRotation, bool bIsATest, bool bNoCheck)
 {
     this->TeleportTo(DestLocation, DestRotation, bIsATest, bNoCheck);
 }
+
+void ADBDPlayer::OnLocallyObservedChanged_Implementation(bool IsLocallyObserved)
+{
+}
+
+// starts at line 2864
 void ADBDPlayer::SetCapsuleSize(float NewRadius, float NewHalfHeight, bool bUpdateOverlaps)
 {
-    float ClampedHalfHeight = FMath::Max(NewHalfHeight, NewRadius);
+    NewHalfHeight = FMath::Max(NewHalfHeight, NewRadius);
 
-    float CurrentHalfHeight = this->CapsuleComponent->GetUnscaledCapsuleHalfHeight();
-
-    ADBDPlayer* DefaultObject = this->GetClass()->GetDefaultObject<ADBDPlayer>();
-    float DefaultCapsuleHalfHeight = DefaultObject->CapsuleComponent->GetUnscaledCapsuleHalfHeight();
-    float HeightDelta = DefaultCapsuleHalfHeight - ClampedHalfHeight;
+    float previousHalfHeight = this->CapsuleComponent->GetUnscaledCapsuleHalfHeight();
+    float halfHeightAdjust = this->GetClass()->GetDefaultObject<ADBDPlayer>()->CapsuleComponent->GetUnscaledCapsuleHalfHeight() - NewHalfHeight;
 
     this->RecalculateBaseEyeHeight();
 
     if (this->Mesh != nullptr)
     {
-        float DefaultMeshZ = DefaultObject->Mesh->RelativeLocation.Z;
-        this->Mesh->RelativeLocation.Z = HeightDelta + DefaultMeshZ;
-
+        halfHeightAdjust += this->GetClass()->GetDefaultObject<ADBDPlayer>()->Mesh->RelativeLocation.Z;
+        this->Mesh->RelativeLocation.Z = halfHeightAdjust;
         this->BaseTranslationOffset.Z = this->Mesh->RelativeLocation.Z;
     }
 
-    this->CapsuleComponent->SetCapsuleSize(NewRadius, ClampedHalfHeight, bUpdateOverlaps);
+    this->CapsuleComponent->SetCapsuleSize(NewRadius, NewHalfHeight, bUpdateOverlaps);
 
-    if (this->RootComponent != nullptr)
-    {
-        FVector NewLocation = this->GetActorLocation();
-        NewLocation.Z -= (CurrentHalfHeight - ClampedHalfHeight);
-
-        this->SetActorLocation(NewLocation, false, nullptr, ETeleportType::None);
-    }
+    FVector newLocation = this->GetActorLocation();
+    newLocation.Z -= (previousHalfHeight - NewHalfHeight);
+    this->SetActorLocation(newLocation, false, nullptr, ETeleportType::None);
 }
+
+// starts at line 2951
 void ADBDPlayer::ResetCapsuleSize()
 {
     if (this->_updateCapsuleSize != false)
     {
         ADBDPlayer* DefaultObject = this->GetClass()->GetDefaultObject<ADBDPlayer>();
-
-        if (DefaultObject != nullptr)
-        {
-            UCapsuleComponent* DefaultCapsule = DefaultObject->CapsuleComponent;
-
-            if (DefaultCapsule != nullptr)
-            {
-                float DefaultHalfHeight = DefaultCapsule->GetUnscaledCapsuleHalfHeight();
-                float DefaultRadius = DefaultCapsule->GetUnscaledCapsuleRadius();
-
-                this->SetCapsuleSize(DefaultRadius, DefaultHalfHeight, true);
-            }
-        }
+        this->SetCapsuleSize(DefaultObject->CapsuleComponent->GetUnscaledCapsuleRadius(), DefaultObject->CapsuleComponent->GetUnscaledCapsuleHalfHeight(), true);
     }
 }
+
+// starts at line 2960
 FVector ADBDPlayer::GetVelocity() const
 {
     return Super::GetVelocity();
 }
+
+// starts at line 2980
 FVector ADBDPlayer::GetFeetPosition() const
 {
-    FVector ActorLocation = FVector::ZeroVector;
-    if (this->GetRootComponent() != nullptr)
-    {
-        ActorLocation = this->GetRootComponent()->GetComponentLocation();
-    }
-
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
-
-    if (Capsule != nullptr)
-    {
-        FVector Scale3D = Capsule->GetComponentScale();
-
-        float AbsScaleX = FMath::Abs(Scale3D.X);
-        float AbsScaleY = FMath::Abs(Scale3D.Y);
-        float AbsScaleZ = FMath::Abs(Scale3D.Z);
-
-        float MinScale = FMath::Min(AbsScaleX, FMath::Min(AbsScaleY, AbsScaleZ));
-
-        float ScaledHalfHeight = Capsule->CapsuleHalfHeight * MinScale;
-
-        return ActorLocation - (FVector::UpVector * ScaledHalfHeight);
-    }
-
-    return ActorLocation;
+    return this->GetActorLocation() - FVector::UpVector * (this->CapsuleComponent->CapsuleHalfHeight * FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().X), FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().Y), FMath::Abs(this->CapsuleComponent->GetComponentScale().Z))));
 }
-FVector ADBDPlayer::GetFeetPositionAtTargetLocation(const FVector& location) const
+
+// starts at line 2985
+FVector ADBDPlayer::GetFeetPositionAtTargetLocation(FVector location) const
 {
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
-
-    if (Capsule != nullptr)
-    {
-        FVector Scale3D = Capsule->GetComponentScale();
-
-        float AbsScaleX = FMath::Abs(Scale3D.X);
-        float AbsScaleY = FMath::Abs(Scale3D.Y);
-        float AbsScaleZ = FMath::Abs(Scale3D.Z);
-
-        float MinScale = FMath::Min(AbsScaleX, FMath::Min(AbsScaleY, AbsScaleZ));
-
-        float ScaledHalfHeight = Capsule->CapsuleHalfHeight * MinScale;
-
-        return location - (FVector::UpVector * ScaledHalfHeight);
-    }
-
-    return location;
+    return location - FVector::UpVector * (this->CapsuleComponent->CapsuleHalfHeight * FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().X), FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().Y), FMath::Abs(this->CapsuleComponent->GetComponentScale().Z))));
 }
+
+// starts at line 2990
 FVector ADBDPlayer::GetMeshFeetPosition() const
 {
     FVector Result = this->GetMesh()->GetComponentLocation();
-
     FVector CapsuleFeetPos = this->GetFeetPosition();
-
     Result.Z = CapsuleFeetPos.Z;
-
     return Result;
 }
+
+// starts at line 2997
 void ADBDPlayer::ToggleInvertLookUpAxis()
 {
     this->_invertLookUpAxis = !this->_invertLookUpAxis;
 }
+
+// starts at line 3003
 void ADBDPlayer::SetInvertLookUpAxis(bool invert)
 {
     this->_invertLookUpAxis = invert;
 }
+
+// starts at line 3041
 UInterruptionDefinition* ADBDPlayer::FindPossibleInterruption(const ADBDPlayer* interruptor) const
 {
-    if (this->_interactionHandler != nullptr)
+    if (IsValid(this->_interactionHandler->_currentInteraction) == true && IsValid(this->_interactionHandler->_currentInteraction->GetInteractor()) == true && IsValid(this->_interactionHandler->_currentInteraction) == true)
     {
-        UInteractionDefinition* CurrentInteraction = this->_interactionHandler->_currentInteraction;
-
-        if (CurrentInteraction != nullptr && CurrentInteraction->IsValidLowLevel() == true)
-        {
-            UInteractor* Interactor = CurrentInteraction->GetInteractor();
-
-            if (Interactor != nullptr && Interactor->IsValidLowLevel() == true)
-            {
-                return CurrentInteraction->FindPossibleInterruption(interruptor, this);
-            }
-        }
+        return this->_interactionHandler->_currentInteraction->FindPossibleInterruption(interruptor, this);
     }
 
     return nullptr;
 }
+
+// starts at line 3051
 bool ADBDPlayer::RequestInterruption(ADBDPlayer* OtherParty)
 {
+    // Delegate the interruption request to the player's interaction handler component.
+    // The pseudo-code maps the call UPlayerInteractionHandler::TryInterruption(this->_interactionHandler, otherParty) 
+    // to a member function call on the _interactionHandler instance.
     return this->_interactionHandler->TryInterruption(OtherParty);
 }
+
+// starts at line 3056
 void ADBDPlayer::SetInParadise(bool inParadise)
 {
     this->_inParadise = inParadise;
 }
-void ADBDPlayer::IsIncapacitated()
+
+// starts at line 3061
+bool ADBDPlayer::IsIncapacitated() const
 {
     return this->_inParadise;
 }
+
+// starts at line 3066
 void ADBDPlayer::Server_SetEnableCapsuleDynamicResize_Implementation(bool enabled)
 {
+    // If dynamic resizing is being disabled, immediately reset the capsule to its default size.
     if (enabled == false)
     {
         this->ResetCapsuleSize();
     }
 
+    // Update the state flag (offset 0xE10 in the disassembly)
     this->_updateCapsuleSize = enabled;
 
+    // Propagate the change to all clients via a multicast RPC
     this->Multicast_SetEnableCapsuleDynamicResize(enabled);
 }
+
+// starts at line 3077
 void ADBDPlayer::Server_SetSlasherAutoAttackOnCamperInteractFrameDelay_Implementation(int frames)
 {
     this->_framesForSlasherAutoAttackOnCamperInteract = frames;
 }
+
+// starts at line 3088
 void ADBDPlayer::Multicast_SetEnableCapsuleDynamicResize_Implementation(bool enabled)
 {
+    // Check if dynamic resizing is being enabled or disabled.
     if (enabled == true)
     {
-        this->_updateCapsuleSize = true;
+        // Set the flag at offset 0xE10 to true to allow dynamic updates.
+        this->_updateCapsuleSize = enabled;
     }
     else
     {
+        // If disabling, first reset the capsule size to its default configuration.
         this->ResetCapsuleSize();
 
-        this->_updateCapsuleSize = false;
+        // Set the flag at offset 0xE10 to false to stop dynamic updates.
+        this->_updateCapsuleSize = enabled;
     }
 }
+
+// starts at line 3107
 void ADBDPlayer::AttachInteractor(UInteractor* interactor)
 {
+    // Assign the provided interactor to the interaction handler's weak pointer.
+    // The C++ assignment operator directly compiles into FWeakObjectPtr::operator=.
     this->_interactionHandler->_attachedInteractor = interactor;
 }
+
+// starts at line 3112
 void ADBDPlayer::DetachInteractor()
 {
-    if (this->_interactionHandler != nullptr)
-    {
-        this->_interactionHandler->_attachedInteractor = nullptr;
-    }
+    this->_interactionHandler->_attachedInteractor = nullptr;
 }
+
+// starts at line 3117
 bool ADBDPlayer::IsValidImpl() const
 {
-    UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
-    if (InteractionHandler == nullptr || InteractionHandler->IsPendingKill())
+    if (IsValid(this->_interactionHandler) == false)
     {
         return false;
     }
 
-    UDBDPlayerData* PlayerData = this->_playerData;
-    if (PlayerData == nullptr || PlayerData->IsPendingKill())
+    if (IsValid(this->_playerData) == false)
     {
         return false;
     }
 
-    UPawnMovementComponent* MovementComponent = this->GetMovementComponent();
-    if (MovementComponent == nullptr || MovementComponent->IsPendingKill())
+    if (IsValid(this->GetMovementComponent()) == false)
     {
         return false;
     }
 
-    USkeletalMeshComponent* Mesh = this->Mesh;
-    if (Mesh == nullptr || Mesh->IsPendingKill())
+    if (IsValid(this->Mesh) == false)
     {
         return false;
     }
 
-    UAnimInstance* AnimInstance = Mesh->GetAnimInstance();
-    if (AnimInstance == nullptr || AnimInstance->IsPendingKill())
+    if (IsValid(this->Mesh->GetAnimInstance()) == false)
     {
         return false;
     }
 
     return true;
 }
+
+// starts at line 3126
 bool ADBDPlayer::CanCrouch()
 {
+    // Call the virtual function located at VTable offset 0x1028.
+    // Based on previous contexts and the pseudo-code, this is the 'CanCrouchGameSpecific' check.
+    // This handles logic like "Are we dashing?" or "Are we in an interaction that forbids crouching?".
     if (this->CanCrouchGameSpecific() == false)
     {
         return false;
     }
 
+    // Call the parent class implementation.
+    // The disassembly explicitly calls ACharacter::CanCrouch.
+    // This handles standard engine checks (e.g., not swimming, not flying, RootComponent valid).
     if (Super::CanCrouch() == false)
     {
         return false;
     }
 
+    // If both checks pass, the player is allowed to crouch.
     return true;
 }
+
+// starts at line 3131
 bool ADBDPlayer::CanCrouchGameSpecific()
 {
     if (this->IsInteracting != false)
     {
-        UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
-        if (IsValid(InteractionHandler) == false)
+        if (IsValid(this->_interactionHandler) == false)
         {
             return false;
         }
 
-        UInteractionDefinition* CurrentInteraction = InteractionHandler->_currentInteraction;
-        if (IsValid(CurrentInteraction) == false)
+        if (IsValid(this->_interactionHandler->_currentInteraction) == false)
         {
             return false;
         }
 
-        if (CurrentInteraction->CanCrouch == false)
+        if (IsValid(this->_interactionHandler) == false)
+        {
+            return false;
+        }
+
+        if (this->_interactionHandler->_currentInteraction->CanCrouch == false)
         {
             return false;
         }
@@ -3538,92 +3193,144 @@ bool ADBDPlayer::CanCrouchGameSpecific()
 
     return true;
 }
+
+// starts at line 3136
 void ADBDPlayer::DBDCrouch()
 {
-    if (!this->bIsCrouched)
+    // Check the 'bIsCrouched' bit-flag at offset 0x48C.
+    // The disassembly tests the first bit. If it is already set (1), the player is already crouched, 
+    // so we jump to the end (loc_140374E4F) and do nothing.
+    if ((this->bIsCrouched & 1) == 0)
     {
+        // Check if the game-specific logic allows crouching.
+        // Calls virtual function at offset 0x1028 (CanCrouchGameSpecific).
         if (this->CanCrouchGameSpecific())
         {
+            // Check if the parent Character class logic allows crouching.
+            // Calls ACharacter::CanCrouch.
             if (Super::CanCrouch())
             {
+                // Execute the actual crouch logic.
+                // Calls the virtual function at offset 0x798, which corresponds to ACharacter::Crouch(bool bClientSimulation).
+                // The disassembly passes 0 (false) for the bClientSimulation argument.
                 this->Crouch(false);
             }
         }
     }
 }
+
+// starts at line 3144
 void ADBDPlayer::DBDUnCrouch()
 {
-    if (this->bIsCrouched)
+    // Check the 'bIsCrouched' bit-flag at offset 0x48C (Bit 1).
+    // If the bit is 0 (jz), the player is not currently crouched, so we do nothing and return.
+    if ((this->bIsCrouched & 1) != 0)
     {
+        // Execute the standard UnCrouch logic.
+        // The disassembly jumps to the virtual function at offset 0x7A0.
+        // In ACharacter, UnCrouch(bool bClientSimulation) usually follows Crouch(bool bClientSimulation) in the VTable.
+        // The argument passed in EDX is 0 (false).
         this->UnCrouch(false);
     }
 }
+
+// starts at line 3152
 bool ADBDPlayer::IsCrouching() const
 {
-    if (this->bIsCrouched != false)
-    {
-        return true;
-    }
-
-    return false;
+    return (this->bIsCrouched & 1) != 0;
 }
+
+// starts at line 3162
 bool ADBDPlayer::IsUnintentionallyIncapacitated() const
 {
+    // Call the virtual function IsIncapacitated()
     return this->IsIncapacitated();
 }
+
+// starts at line 3167
 void ADBDPlayer::SwitchToGamepadControlsFromAxis(float Val)
 {
+    // Only switch if the input value is positive (indicating active usage)
+    // and if the player is not already using gamepad controls (Offset 0xD20).
     if (Val > 0.0f && !this->_isUsingGamepad)
     {
+        // Update the state to indicate a Gamepad is being used.
         this->_isUsingGamepad = true;
 
+        // Broadcast the delegate to notify other systems of the input change.
+        // Offset 0xD30 corresponds to the OnSwitchedInputControlsEvent delegate.
+        // The parameter 'true' indicates switching TO gamepad.
         this->_onSwitchedInputControlsEvent.Broadcast(true);
     }
 }
+
+// starts at line 3175
 void ADBDPlayer::SwitchToGamepadControls()
 {
+    // Check if the input method is currently set to something other than Gamepad (Offset 0xD20).
     if (!this->_isUsingGamepad)
     {
+        // Update the state to indicate a Gamepad is being used.
         this->_isUsingGamepad = true;
 
+        // Broadcast the delegate to notify other systems (e.g., UI prompts) of the input change.
+        // Offset 0xD30 corresponds to the OnSwitchedInputControlsEvent multicast delegate.
+        // The parameter 'true' indicates switching TO gamepad.
         this->_onSwitchedInputControlsEvent.Broadcast(true);
     }
 }
+
+// starts at line 3184
 void ADBDPlayer::SwitchToKeyboardControls()
 {
+    // Check if the input method is currently set to Gamepad (Offset 0xD20).
+    // If it is true, we need to switch it off.
     if (this->_isUsingGamepad)
     {
+        // Update the state to indicate Gamepad is NOT being used (i.e., Keyboard/Mouse).
         this->_isUsingGamepad = false;
 
+        // Broadcast the delegate to notify other systems of the input change.
+        // Offset 0xD30 corresponds to the OnSwitchedInputControlsEvent delegate.
+        // The parameter 'false' indicates switching AWAY from gamepad (to keyboard).
         this->_onSwitchedInputControlsEvent.Broadcast(false);
     }
 }
+
+// starts at line 3193
 void ADBDPlayer::SetGroundFriction(float groundFriction)
 {
+    // Access the CharacterMovement component (Offset 0x3E8)
     if (this->CharacterMovement != nullptr)
     {
+        // Update the ground friction property on the movement component.
         this->CharacterMovement->GroundFriction = groundFriction;
     }
 }
+
+// starts at line 3201
 void ADBDPlayer::ResetGroundFriction()
 {
-    if (this->CharacterMovement != nullptr)
-    {
-        this->CharacterMovement->GroundFriction = this->_originalGroundFriction;
-    }
+    this->CharacterMovement->GroundFriction = this->_originalGroundFriction;
 }
+
+// starts at line 3206
 bool ADBDPlayer::GetEnableServerPositionUpdates() const
 {
+    // Return the boolean flag. 
+    // The disassembly ((&this->AActor + 0x7C) & 0x20) indicates this is a bitfield member.
+    // It is likely the 6th bit in a pack of booleans at offset 0x7C (relative to AActor base).
     return this->bReplicateMovement;
 }
+
+// starts at line 3211
 void ADBDPlayer::SetEnableServerPositionUpdates(bool Enable)
 {
     if (this->CharacterMovement != nullptr)
     {
-        if (this->IsReplicatingMovement() != Enable)
+        if (this->bReplicateMovement != Enable)
         {
             this->CharacterMovement->ClearSavedMoves();
-
             this->ResetMeshRelativePosition();
         }
 
@@ -3633,43 +3340,48 @@ void ADBDPlayer::SetEnableServerPositionUpdates(bool Enable)
 
             if (this->IsLocallyControlled() == false)
             {
-                if (this->Mesh != nullptr && IsValid(this->Mesh))
+                USkeletalMeshComponent* mesh = this->Mesh;
+                if (IsValid(mesh) == true)
                 {
-                    this->Mesh->bAutonomousTickPose = Enable;
+                    mesh->bAutonomousTickPose = Enable;
                 }
             }
         }
         else
         {
-            this->SetReplicateMovement(Enable);
+            this->bReplicateMovement = Enable;
 
             if (this->IsLocallyControlled() == false)
             {
                 this->Role = Enable ? ROLE_SimulatedProxy : ROLE_AutonomousProxy;
-
                 this->CharacterMovement->bIgnoreClientMovementErrorChecksAndCorrection = !Enable;
             }
         }
     }
 }
+
+// starts at line 3258
 void ADBDPlayer::SetIgnoreActorCollision(AActor* ActorToIgnore, bool Ignore)
 {
-    if (ActorToIgnore != nullptr && IsValid(ActorToIgnore) && !ActorToIgnore->bActorIsBeingDestroyed)
+    if (Ignore)
     {
-        if (Ignore)
+        if (IsValid(ActorToIgnore) == true && ActorToIgnore->IsActorBeingDestroyed() == false && IsValid(ActorToIgnore) == true)
         {
             this->MoveIgnoreActorAdd(ActorToIgnore);
-
             UE_LOG(AuthoritativeMovement, Log, TEXT(">>> MoveIgnoreActorAdd %s."), *ActorToIgnore->GetName());
         }
-        else
+    }
+    else
+    {
+        if (IsValid(ActorToIgnore) == true && ActorToIgnore->IsActorBeingDestroyed() == false && IsValid(ActorToIgnore) == true)
         {
             this->MoveIgnoreActorRemove(ActorToIgnore);
-
             UE_LOG(AuthoritativeMovement, Log, TEXT("<<< MoveIgnoreActorRemove %s."), *ActorToIgnore->GetName());
         }
     }
 }
+
+// starts at line 3278
 bool ADBDPlayer::IsInteractionInputPressed(EInputInteractionType interactionType) const
 {
     switch (interactionType)
@@ -3677,129 +3389,102 @@ bool ADBDPlayer::IsInteractionInputPressed(EInputInteractionType interactionType
         case EInputInteractionType::VE_Interact:
         case EInputInteractionType::VE_ItemInteract:
         case EInputInteractionType::VE_ItemDrop:
-        {
-            if (this->_playerData != nullptr)
-            {
-                return this->_playerData->_interactionInputPressed;
-            }
-            break;
-        }
+            return this->_playerData->_interactionInputPressed;
 
         case EInputInteractionType::VE_AttackInteract:
-        {
-            if (this->_playerData != nullptr)
-            {
-                return this->_playerData->_attackInputPressed;
-            }
-            break;
-        }
+            return this->_playerData->_attackInputPressed;
 
         case EInputInteractionType::VE_ItemUse:
-        {
-            if (this->_playerData != nullptr)
-            {
-                return this->_playerData->_useItemInputPressed;
-            }
-            break;
-        }
+            return this->_playerData->_useItemInputPressed;
 
         case EInputInteractionType::VE_InteractMash:
-        {
-            if (this->_interactInputMasher != nullptr)
-            {
-                return this->_interactInputMasher->IsMashing();
-            }
-            break;
-        }
+            return this->_interactInputMasher->IsMashing();
 
         case EInputInteractionType::VE_LeftRightMash:
-        {
-            if (this->_wiggleAxisFlickMasher != nullptr)
-            {
-                return this->_wiggleAxisFlickMasher->IsMashing();
-            }
-            break;
-        }
+            return this->_wiggleAxisFlickMasher->IsMashing();
 
         case EInputInteractionType::VE_FastInteract:
-        {
-            if (this->_playerData != nullptr)
-            {
-                return this->_playerData->_fastInteractionInputPressed;
-            }
-            break;
-        }
+            return this->_playerData->_fastInteractionInputPressed;
 
         case EInputInteractionType::VE_Action:
-        {
-            if (this->_playerData != nullptr)
-            {
-                return this->_playerData->_actionInputPressed;
-            }
-            break;
-        }
+            return this->_playerData->_actionInputPressed;
 
         default:
-        {
             return false;
-        }
     }
-
-    return false;
 }
+
+// starts at line 3304
 void ADBDPlayer::TriggerAnimNotify(EAnimNotifyType animNotifyType)
 {
+    // The function handles specific animation notification types by broadcasting corresponding delegates.
+    // Based on the assembly, it specifically looks for Enum values 1 and 2.
 
-    if (animNotifyType == EAnimNotifyType::VE_Pickup)
+    // Case 1: Pickup (Mapped from Offset 0x8E0 usage in pseudocode)
+    if (animNotifyType == EAnimNotifyType::VE_Pickup) 
     {
+        // Check if the multicast delegate has any bound functions (InvocationList.Num() > 0).
+        // Offset 0x8E8 represents the ArrayNum of the delegate's invocation list.
         if (this->OnAnimNotify_Pickup.IsBound())
         {
+            // Broadcast the event, passing 'this' (the player) as the parameter.
             this->OnAnimNotify_Pickup.Broadcast(this);
         }
     }
+    // Case 2: Release (Mapped from Offset 0x8F0 usage in pseudocode)
     else if (animNotifyType == EAnimNotifyType::VE_Release)
     {
+        // Offset 0x8F8 represents the ArrayNum of this delegate.
         if (this->OnAnimNotify_Release.IsBound())
         {
             this->OnAnimNotify_Release.Broadcast(this);
         }
     }
 }
+
+// starts at line 3327
 bool ADBDPlayer::HasItem() const
 {
-    if (this->Inventory.Num() > 0)
-    {
-        return true;
-    }
-
-    return false;
+    return this->Inventory.Num() > 0;
 }
+
+// starts at line 3332
 int32 ADBDPlayer::GetItemCount() const
 {
+    // Return the number of items currently in the inventory array
+    // Corresponds to TArray::Num()
     return this->Inventory.Num();
 }
+
+// starts at line 3337
 int32 ADBDPlayer::GetItemCountByID(FName itemID) const
 {
-    int32 Count = 0;
+    int32 count = 0;
 
-    for (ACollectable* Item : this->Inventory)
+    for (ACollectable* inventoryItem : this->Inventory)
     {
-        if (IsValid(Item))
+        if (IsValid(inventoryItem) == true && inventoryItem->IsActorBeingDestroyed() == false && IsValid(inventoryItem) == true && inventoryItem->ItemID == itemID)
         {
-            if (Item->ItemID == itemID)
-            {
-                Count++;
-            }
+            count++;
         }
     }
 
-    return Count;
+    return count;
 }
+
+// starts at line 3350
 bool ADBDPlayer::CanCollectExtraItem(ACollectable* item) const
 {
-    if (item->ItemID == BEARTRAP_ID)
+    return item->ItemID == BEARTRAP_ID && this->ArePlayersHandsFullOfBearTraps() == false;
+}
+
+// starts at line 3362
+bool ADBDPlayer::HasEquippedItem() const
+{
+    if (this->Inventory.Num() > 0)
     {
-        if (this->ArePlayersHandsFullOfBearTraps() == false)
+        ACollectable* item = this->Inventory[0];
+        if (item != nullptr && item->IsEquipped() == true)
         {
             return true;
         }
@@ -3807,546 +3492,374 @@ bool ADBDPlayer::CanCollectExtraItem(ACollectable* item) const
 
     return false;
 }
-bool ADBDPlayer::HasEquippedItem() const
-{
-    if (this->Inventory.Num() > 0)
-    {
-        ACollectable* FirstItem = this->Inventory[0];
 
-        if (FirstItem != nullptr)
-        {
-            if (FirstItem->IsEquipped() == true)
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
+// starts at line 3368
 void ADBDPlayer::EquipItem()
 {
-    if (this->Role == ROLE_Authority)
+    if (this->Role == ROLE_Authority && this->Inventory.Num() > 0 && this->Inventory[0] != nullptr)
     {
-        if (this->Inventory.Num() > 0)
-        {
-            ACollectable* FirstItem = this->Inventory[0];
-
-            if (FirstItem != nullptr)
-            {
-                FirstItem->Equip();
-            }
-        }
+        this->Inventory[0]->Equip();
     }
 }
+
+// starts at line 3376
 void ADBDPlayer::StoreItem()
 {
-    if (this->HasAuthority())
+    if (this->HasAuthority() && this->Inventory.Num() > 0 && this->Inventory[0] != nullptr)
     {
-        if (this->Inventory.Num() > 0)
-        {
-            ACollectable* ItemToStore = this->Inventory[0];
-
-            if (ItemToStore != nullptr)
-            {
-                ItemToStore->Store();
-            }
-        }
+        this->Inventory[0]->Store();
     }
 }
-void ADBDPlayer::SetAllowNavigation(bool Enable)
+
+// starts at line 3384
+void ADBDPlayer::SetAllowNavigation(bool enable)
 {
     if (this->CharacterMovement != nullptr)
     {
-        UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(this->CharacterMovement);
-
-        if (DBDMovement != nullptr)
-        {
-            DBDMovement->bAllowNavigation = Enable;
-        }
+        Cast<UDBDCharacterMovementComponent>(this->CharacterMovement)->_allowNavigation = enable;
     }
 }
+
+// starts at line 3392
 bool ADBDPlayer::IsAllowedNavigation() const
 {
-    UCharacterMovementComponent* MovementComponent = this->CharacterMovement;
-
-    if (MovementComponent != nullptr)
+    if (this->CharacterMovement != nullptr)
     {
-        UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(MovementComponent);
-
-        if (DBDMovement != nullptr)
-        {
-            return DBDMovement->_allowNavigation;
-        }
+        return Cast<UDBDCharacterMovementComponent>(this->CharacterMovement)->_allowNavigation;
     }
 
     return false;
 }
+
+// starts at line 3401
 float ADBDPlayer::GetMaxSpeed() const
 {
-    UCharacterMovementComponent* MovementComponent = this->GetCharacterMovement();
-
-    if (!MovementComponent)
+    if (this->CharacterMovement != nullptr)
     {
-        return 0.0f;
-    }
-
-    UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(MovementComponent);
-
-    if (DBDMovement)
-    {
-        return DBDMovement->GetMaxSpeed();
+        return Cast<UDBDCharacterMovementComponent>(this->CharacterMovement)->GetMaxSpeed();
     }
 
     return 0.0f;
 }
+
+// starts at line 3410
 bool ADBDPlayer::HasMoveInput() const
 {
-    AController* Controller = this->Controller;
-
-    if (Controller != nullptr)
+    if (IsValid(this->Controller) == true && this->Controller->IsActorBeingDestroyed() == false && IsValid(this->Controller) == true)
     {
-        if (Controller->IsPendingKill() == false && Controller->bActorIsBeingDestroyed == false)
-        {
-            ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(Controller);
-
-            if (DBDController != nullptr)
-            {
-                return DBDController->_hasMoveInputThisFrame;
-            }
-        }
+        return Cast<ADBDPlayerController>(this->Controller)->_hasMoveInputThisFrame;
     }
 
     return false;
 }
+
+// starts at line 3419
 FString ADBDPlayer::GetCharacterAudioSurfaceName() const
 {
+    // The function implementation delegates directly to getting the left foot's audio surface.
+    // This implies the character's general audio surface is defined by where their left foot is standing.
     return this->GetLeftFootAudioSurfaceName();
 }
-void ADBDPlayer::SetCharacterAudioSurfaceName(FString Name)
+
+// starts at line 3424
+void ADBDPlayer::SetCharacterAudioSurfaceName(FString name)
 {
-    this->CharacterAudioSurfaceName = Name;
+    this->SetLeftFootAudioSurfaceName(name);
 }
+
+// starts at line 3429
 FString ADBDPlayer::GetLeftFootAudioSurfaceName() const
 {
+    // Return the cached surface name string.
+    // The assembly code performs a deep copy of the FString's internal TArray<TCHAR> data.
+    // Offsets 0xFF0 (Data) and 0xFF8 (ArrayNum) correspond to the member variable _leftFootSurface.
     return this->_leftFootSurface;
 }
+
+// starts at line 3434
 void ADBDPlayer::SetLeftFootAudioSurfaceName(FString name)
 {
+    // Assign the provided string to the left foot surface member (Offset 0xFF0).
+    // The disassembly calls the assignment operator (TArray::operator=) to copy the data.
+    // The memory management code at the end represents the destructor of the 'name' parameter (passed by value) cleaning up its allocation.
     this->_leftFootSurface = name;
 }
+
+// starts at line 3439
 FString ADBDPlayer::GetRightFootAudioSurfaceName() const
 {
     return this->_rightFootSurface;
 }
+
+// starts at line 3444
 void ADBDPlayer::SetRightFootAudioSurfaceName(FString name)
 {
     this->_rightFootSurface = name;
 }
-void ADBDPlayer::OnPickupStart(ADBDPlayer* Target)
+
+// starts at line 3476
+void ADBDPlayer::OnPickupStart(ADBDPlayer* target)
 {
-    if (Target != nullptr)
+    if (IsValid(target) == true && target->IsActorBeingDestroyed() == false && IsValid(target) == true && target->IsValidImpl() == true)
     {
-        if (IsValid(Target) && Target->bActorIsBeingDestroyed == false)
-        {
-            if (Target->IsValidImpl() != false)
-            {
-                Target->OnPickedupStart(this);
-            }
-        }
+        target->OnPickedupStart(this);
     }
 }
-void ADBDPlayer::OnPickupEnd(ADBDPlayer* Target)
+
+// starts at line 3485
+void ADBDPlayer::OnPickupEnd(ADBDPlayer* target)
 {
-    if (Target != nullptr)
+    if (IsValid(target) == true && target->IsActorBeingDestroyed() == false && IsValid(target) == true && target->IsValidImpl() == true)
     {
-        if (IsValid(Target))
-        {
-            if (Target->bActorIsBeingDestroyed == false)
-            {
-                if (Target->IsValidImpl() != false)
-                {
-                    Target->OnPickedupEnd(this);
-                }
-            }
-        }
+        target->OnPickedupEnd(this);
     }
 }
-void ADBDPlayer::Server_FailInterruption_Implementation(ADBDPlayer *interruptee)
+
+// starts at line 3503
+void ADBDPlayer::Server_FailInterruption_Implementation(ADBDPlayer* interruptee)
 {
     this->AuthorityFailInterruption(interruptee);
 }
+
+// starts at line 3552
 bool ADBDPlayer::IsInMeathookZone() const
 {
-    UZoneDetectorComponent* ZoneDetector = this->_meatHookZoneDetector;
-
-    if (ZoneDetector != nullptr)
+    if (IsValid(this->_meatHookZoneDetector) == true)
     {
-        if (ZoneDetector->IsPendingKill() == false)
-        {
-            if (ZoneDetector->_zones.Num() > 0)
-            {
-                return true;
-            }
-        }
+        return this->_meatHookZoneDetector->_zones.Num() > 0;
     }
-
     return false;
 }
+
+// starts at line 3562
 void ADBDPlayer::Client_SendCancelInteraction_Implementation()
 {
-    UE_LOG(LogInteraction, Log, TEXT("Client_SendCancelInteraction_Implementation"));
-
-    PollableEvent<bool>* cancelledEvent = this->InteractionCancelledEvent.Get();
-
-    if (cancelledEvent != nullptr)
-    {
-        cancelledEvent->Send(true);
-    }
+    UE_LOG(Interaction, Log, TEXT("Client_SendCancelInteraction_Implementation"));
+    this->InteractionCancelledEvent->Send(true);
 }
+
+// starts at line 3573
 AInteractable* ADBDPlayer::GetInteractable() const
 {
     return this->_interactable;
 }
+
+// starts at line 3581
 FVector ADBDPlayer::GetBoneRelativeLocation(FName targetBone, FName relativeBone) const
 {
-    USkeletalMeshComponent* MeshComponent = this->GetMesh();
+    USkeletalMeshComponent* mesh = this->Mesh;
 
-    if (MeshComponent != nullptr)
+    if (IsValid(mesh) == true)
     {
-        if (MeshComponent->IsValidLowLevel() == true)
-        {
-            FVector TargetLocation = MeshComponent->GetBoneLocation(targetBone, EBoneSpaces::WorldSpace);
-
-            FVector RelativeBaseLocation = MeshComponent->GetBoneLocation(relativeBone, EBoneSpaces::WorldSpace);
-
-            return TargetLocation - RelativeBaseLocation;
-        }
+        FVector locationTo = mesh->GetBoneLocation(targetBone, EBoneSpaces::WorldSpace);
+        FVector locationFrom = mesh->GetBoneLocation(relativeBone, EBoneSpaces::WorldSpace);
+        return locationTo - locationFrom;
     }
 
     return FVector::ZeroVector;
 }
+
+// starts at line 3595
 FVector ADBDPlayer::GetBoneLocation(FName name, EBoneSpaces::Type space) const
 {
-    USkeletalMeshComponent* MeshComponent = this->GetMesh();
+    USkeletalMeshComponent* mesh = this->Mesh;
 
-    if (MeshComponent != nullptr)
+    if (IsValid(mesh) == true)
     {
-        if (MeshComponent->IsValidLowLevel() == true)
-        {
-            return MeshComponent->GetBoneLocation(name, space);
-        }
+        return mesh->GetBoneLocation(name, space);
     }
 
     return FVector::ZeroVector;
 }
+
+// starts at line 3605
 void ADBDPlayer::SetWorldCollisionResponse(ECollisionResponse response)
 {
-    this->CapsuleComponentSetCollisionResponseToChannel(ECC_WorldStatic, response);
-    this->CapsuleComponentSetCollisionResponseToChannel(ECC_WorldDynamic, response);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldStatic, response);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldDynamic, response);
 }
+
+// starts at line 3611
 void ADBDPlayer::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos)
 {
     ACharacter::DisplayDebug(Canvas, DebugDisplay, YL, YPos);
 
     UWorld* World = this->GetWorld();
-
     if (World != nullptr)
     {
-        for (TActorIterator<AActor> It(World); It; ++It)
+        for (TActorIterator<AActor> ActorItr(this->GetWorld()); ActorItr; ++ActorItr)
         {
-            AActor* CurrentActor = *It;
-
-            ADBDPlayer* OtherPlayer = Cast<ADBDPlayer>(CurrentActor);
-
-            if (OtherPlayer != nullptr && OtherPlayer != this)
+            ADBDPlayer* character = Cast<ADBDPlayer>(*ActorItr);
+            if (character != nullptr && character != this)
             {
-                TArray<USkeletalMeshComponent*, TInlineAllocator<24>> Components;
-
-                OtherPlayer->GetComponents(Components, false);
-
-                for (int32 Index = 0; Index < Components.Num(); Index++)
+                TInlineComponentArray<USkeletalMeshComponent*, 24> Components;
+                character->GetComponents(Components, false);
+                for (USkeletalMeshComponent* Component : Components)
                 {
-                    USkeletalMeshComponent* MeshComponent = Components[Index];
-
-                    if (MeshComponent != nullptr)
-                    {
-                        MeshComponent->DebugDrawBones(Canvas, true);
-                    }
+                    Component->DebugDrawBones(Canvas, true);
                 }
             }
         }
     }
 }
+
+// starts at line 3639
 bool ADBDPlayer::HasActiveSkillCheck() const
 {
-    UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
-
-    if (InteractionHandler != nullptr)
-    {
-        if (InteractionHandler->IsPendingKill() == false)
-        {
-            USkillCheck* SkillCheck = InteractionHandler->_skillCheck;
-
-            if (SkillCheck != nullptr)
-            {
-                if (SkillCheck->IsPendingKill() == false)
-                {
-                    if (SkillCheck->_activated != false)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-
-    return false;
-}
-void ADBDPlayer::DeactivateSkillChecks()
-{
-    UPlayerInteractionHandler* InteractionHandler = this->_interactionHandler;
-
-    if (InteractionHandler != nullptr)
-    {
-        if (InteractionHandler->IsValidLowLevel() == true)
-        {
-            USkillCheck* SkillCheck = InteractionHandler->_skillCheck;
-
-            if (SkillCheck != nullptr)
-            {
-                if (SkillCheck->IsValidLowLevel() == true)
-                {
-                    if (SkillCheck->_activated == true)
-                    {
-                        SkillCheck->DeactivateSkillCheck(0.25f);
-                    }
-                }
-            }
-        }
-    }
-}
-void ADBDPlayer::AddDetectionZone(EDetectionZone detectionZoneID, UPrimitiveComponent* zone)
-{
-    this->_detectionZoneMap.Emplace(detectionZoneID, zone);
-}
-UPrimitiveComponent* ADBDPlayer::GetDetectionZone(EDetectionZone detectionZoneID) const
-{
-
-    return this->_detectionZoneMap.FindRef(detectionZoneID);
-}
-void ADBDPlayer::SetAllDetectionZonesEnabled(bool Enabled)
-{
-    for (int32 i = 0; i < 13; i++)
-    {
-        UPrimitiveComponent* DetectionZone = this->GetDetectionZone((EDetectionZone)i);
-
-        if (DetectionZone != nullptr && IsValid(DetectionZone))
-        {
-            if (DetectionZone->bGenerateOverlapEvents != Enabled)
-            {
-                DetectionZone->SetGenerateOverlapEvents(Enabled);
-            }
-        }
-    }
-}
-void ADBDPlayer::SetDetectionZoneEnabled(EDetectionZone DetectionZoneID, bool Enabled)
-{
-    UPrimitiveComponent* Zone = this->GetDetectionZone(DetectionZoneID);
-
-    if (Zone != nullptr && IsValid(Zone))
-    {
-        if (Zone->bGenerateOverlapEvents != Enabled)
-        {
-            Zone->SetGenerateOverlapEvents(Enabled);
-        }
-    }
-}
-bool ADBDPlayer::HasLineOfSightToTarget(ADBDPlayer* target) const
-{
-    if (target == nullptr)
-    {
-        return false;
-    }
-
-    if (target->IsPendingKill() == true)
-    {
-        return false;
-    }
-
-    if (target->IsActorBeingDestroyed() == true)
-    {
-        return false;
-    }
-
-    FVector StartLocation = this->Mesh->GetBoneLocation(FName("joint_Cam_01"), EBoneSpaces::WorldSpace);
-
-    FVector EndLocation = target->Mesh->GetBoneLocation(FName("joint_TorsoC_01"), EBoneSpaces::WorldSpace);
-
-    FCollisionObjectQueryParams ObjectQueryParams;
-    ObjectQueryParams.ObjectTypesToQuery = 0x10000003;
-
-    FCollisionQueryParams QueryParams;
-    QueryParams.bFindInitialOverlaps = true;
-    QueryParams.IgnoreMask = 0x100;
-
-    UWorld* World = this->GetWorld();
-
-    TArray<FHitResult> OutHits;
-
-    bool bHit = World->LineTraceMultiByObjectType(OutHits, StartLocation, EndLocation, ObjectQueryParams, QueryParams);
-
-    bool bHasLineOfSight = true;
-
-    if (bHit == true)
-    {
-        for (const FHitResult& Hit : OutHits)
-        {
-            UPrimitiveComponent* HitComponent = Hit.Component.Get();
-
-            if (this->FilterAttackBlockers(target, HitComponent) == true)
-            {
-                bHasLineOfSight = false;
-
-            }
-        }
-    }
-
-    return bHasLineOfSight;
-}
-ADBDPlayer* ADBDPlayer::FindClosestSlashablePlayerInDetectionZone(EDetectionZone detectionZoneID)
-{
-    UPrimitiveComponent* DetectionComponent = this->GetDetectionZone(detectionZoneID);
-
-    return this->FindClosestSlashablePlayerInShape(DetectionComponent);
-}
-ADBDPlayer* ADBDPlayer::FindClosestSlashablePlayerInShape(UPrimitiveComponent* shape) const
-{
-    ADBDPlayer* ClosestPlayer = nullptr;
-
-    if (shape != nullptr)
-    {
-        if (shape->IsValidLowLevel() == true)
-        {
-            float MinDistanceSquared = FLT_MAX;
-
-            TArray<AActor*> OverlappingActors;
-            TArray<UPrimitiveComponent*> OverlappingComponents;
-
-            shape->GetOverlappingComponents(OverlappingComponents);
-
-            for (int32 i = 0; i < OverlappingComponents.Num(); i++)
-            {
-                UPrimitiveComponent* OverlappedComponent = OverlappingComponents[i];
-
-                if (OverlappedComponent->ComponentHasTag(UDBDTags::SLASHABLE) == true)
-                {
-                    AActor* OwnerActor = OverlappedComponent->GetOwner();
-
-                    ADBDPlayer* TargetPlayer = Cast<ADBDPlayer>(OwnerActor);
-
-                    if (TargetPlayer != nullptr)
-                    {
-                        if (TargetPlayer->IsValidLowLevel() == true &&
-                            TargetPlayer->bActorIsBeingDestroyed == false &&
-                            TargetPlayer->IsValidImpl() &&
-                            TargetPlayer != this &&
-                            this->CanSlash(TargetPlayer) == true &&
-                            this->HasLineOfSightToTarget(TargetPlayer) == true)
-                        {
-                            float DistanceSquared = 0.0f;
-
-                            FVector MyLocation = FVector::ZeroVector;
-                            if (this->GetRootComponent() != nullptr)
-                            {
-                                MyLocation = this->GetRootComponent()->GetComponentLocation();
-                            }
-
-                            FVector TargetLocation = FVector::ZeroVector;
-                            if (TargetPlayer->GetRootComponent() != nullptr)
-                            {
-                                TargetLocation = TargetPlayer->GetRootComponent()->GetComponentLocation();
-                            }
-
-                            DistanceSquared = FVector::DistSquared(MyLocation, TargetLocation);
-
-                            bool bIsCloser = false;
-
-                            bool bCurrentClosestIsHooked = false;
-                            if (ClosestPlayer != nullptr)
-                            {
-                                ACamperPlayer* CamperClosest = Cast<ACamperPlayer>(ClosestPlayer);
-                                if (CamperClosest != nullptr && CamperClosest->IsHooked() == true)
-                                {
-                                    bCurrentClosestIsHooked = true;
-                                }
-                            }
-
-                            if (ClosestPlayer == nullptr || bCurrentClosestIsHooked || DistanceSquared < MinDistanceSquared)
-                            {
-                                ClosestPlayer = TargetPlayer;
-                                MinDistanceSquared = DistanceSquared;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    return ClosestPlayer;
-}
-bool ADBDPlayer::FilterAttackBlockers(const ADBDPlayer* target, UPrimitiveComponent* blocker) const
-{
-    if (blocker != nullptr)
-    {
-        if (blocker->IsValidLowLevel() == true)
-        {
-            if (blocker->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
-            {
-                return this->IsBlockerValid(target, blocker);
-            }
-        }
-    }
-
-    return false;
-}
-bool ADBDPlayer::IsBlockerValid(const ADBDPlayer* target, UPrimitiveComponent* blocker) const
-{
-    bool bIsValid = true;
-
-    if (target == nullptr)
+    if (IsValid(this->_interactionHandler) == true && IsValid(this->_interactionHandler->_skillCheck) == true && this->_interactionHandler->_skillCheck->_activated == true)
     {
         return true;
     }
+    return false;
+}
 
-    if (target->IsPendingKill() == false && target->IsActorBeingDestroyed() == false)
+// starts at line 3644
+void ADBDPlayer::DeactivateSkillChecks()
+{
+    if (IsValid(this->_interactionHandler) == true && IsValid(this->_interactionHandler) == true && IsValid(this->_interactionHandler->_skillCheck) == true && this->_interactionHandler->_skillCheck->_activated == true)
     {
-        if (target->IsValidImpl() == true)
+        this->_interactionHandler->_skillCheck->DeactivateSkillCheck(0.25f);
+    }
+}
+
+// starts at line 3664
+void ADBDPlayer::AddDetectionZone(EDetectionZone detectionZoneID, UPrimitiveComponent* zone)
+{
+    // Add the provided detection zone component and its corresponding ID to the detection zone map
+    // We use Emplace here to match the underlying TSet::Emplace operation seen in the disassembly
+    this->_detectionZoneMap.Emplace(detectionZoneID, zone);
+}
+
+// starts at line 3669
+UPrimitiveComponent* ADBDPlayer::GetDetectionZone(EDetectionZone detectionZoneID) const
+{
+    // Look up the requested detection zone in the internal map
+    // The map is likely defined as TMap<EDetectionZone, UPrimitiveComponent*> _detectionZoneMap;
+    // The disassembly contains the inlined logic of TMap::FindRef:
+    // 1. Check if map is empty
+    // 2. Hash the key (detectionZoneID)
+    // 3. Traverse the linked list in the bucket
+    // 4. Return the value if found, or nullptr
+    
+    return this->_detectionZoneMap.FindRef(detectionZoneID);
+}
+
+// starts at line 3679
+void ADBDPlayer::SetAllDetectionZonesEnabled(bool enabled)
+{
+    for (int32 i = 0; i < 13; i++)
+    {
+        UPrimitiveComponent* shape = this->GetDetectionZone((EDetectionZone)i);
+        if (IsValid(shape) == true)
         {
-            UPlayerInteractionHandler* InteractionHandler = target->_interactionHandler;
-
-            if (InteractionHandler != nullptr && InteractionHandler->IsPendingKill() == false)
+            if (shape->bGenerateOverlapEvents != enabled)
             {
-                UInteractionDefinition* CurrentInteraction = InteractionHandler->_currentInteraction;
+                shape->bGenerateOverlapEvents = enabled;
+                shape->UpdateOverlaps(nullptr, true, nullptr);
+            }
+        }
+    }
+}
 
-                if (CurrentInteraction != nullptr && CurrentInteraction->IsPendingKill() == false)
+// starts at line 3695
+void ADBDPlayer::SetDetectionZoneEnabled(EDetectionZone detectionZoneID, bool enabled)
+{
+    UPrimitiveComponent* shape = this->GetDetectionZone(detectionZoneID);
+    if (IsValid(shape) == true)
+    {
+        if (shape->bGenerateOverlapEvents != enabled)
+        {
+            shape->bGenerateOverlapEvents = enabled;
+            shape->UpdateOverlaps(nullptr, true, nullptr);
+        }
+    }
+}
+
+// starts at line 3726
+bool ADBDPlayer::HasLineOfSightToTarget(ADBDPlayer* target) const
+{
+    if (IsValid(target) == true && target->IsActorBeingDestroyed() == false && IsValid(target) == true && target->IsValidImpl() == true)
+    {
+        FVector camPos = this->Mesh->GetBoneLocation(FName("joint_Cam_01"), EBoneSpaces::WorldSpace);
+        FVector targetPosition = target->Mesh->GetBoneLocation(FName("joint_TorsoC_01"), EBoneSpaces::WorldSpace);
+
+        FCollisionObjectQueryParams CollisionObjectTypes;
+        CollisionObjectTypes.ObjectTypesToQuery = 0x10000003;
+
+        FCollisionQueryParams CollisionParams;
+
+        TArray<FHitResult> OutHits;
+        bool hasLineOfSight = true;
+        bool hit = this->GetWorld()->LineTraceMultiByObjectType(OutHits, camPos, targetPosition, CollisionObjectTypes, CollisionParams);
+
+        if (hit == true)
+        {
+            for (const FHitResult& Hit : OutHits)
+            {
+                UPrimitiveComponent* hitComponent = Hit.Component.Get();
+                if (this->FilterAttackBlockers(target, hitComponent) == true)
                 {
-                    if (CurrentInteraction->OwnerBlocksAttack == false)
-                    {
-                        AActor* BlockerOwner = blocker->GetOwner();
+                    hasLineOfSight = false;
+                }
+            }
+        }
 
-                        if (BlockerOwner != nullptr &&
-                            BlockerOwner->IsPendingKill() == false &&
-                            BlockerOwner->IsActorBeingDestroyed() == false)
+        return hasLineOfSight;
+    }
+
+    return false;
+}
+
+// starts at line 3760
+ADBDPlayer* ADBDPlayer::FindClosestSlashablePlayerInDetectionZone(EDetectionZone detectionZoneID) const
+{
+    UPrimitiveComponent* shape = this->GetDetectionZone(detectionZoneID);
+    return this->FindClosestSlashablePlayerInShape(shape);
+}
+
+// starts at line 3766
+ADBDPlayer* ADBDPlayer::FindClosestSlashablePlayerInShape(UPrimitiveComponent* shape) const
+{
+    ADBDPlayer* closestPlayerInShape = nullptr;
+
+    if (IsValid(shape) == true)
+    {
+        float distanceOfClosestTarget = FLT_MAX;
+
+        TArray<AActor*> overlappingActors;
+        shape->GetOverlappingActors(overlappingActors, ADBDPlayer::StaticClass());
+
+        TArray<UPrimitiveComponent*> overlappingComponents;
+        shape->GetOverlappingComponents(overlappingComponents);
+
+        for (UPrimitiveComponent* component : overlappingComponents)
+        {
+            if (component->ComponentHasTag(UDBDTags::SLASHABLE) == true)
+            {
+                ADBDPlayer* player = Cast<ADBDPlayer>(component->GetOwner());
+
+                if (IsValid(player) == true &&
+                    player->IsActorBeingDestroyed() == false &&
+                    IsValid(player) == true &&
+                    player->IsValidImpl() == true &&
+                    player != this &&
+                    this->CanSlash(player) == true)
+                {
+                    if (this->HasLineOfSightToTarget(player) == true)
+                    {
+                        ACamperPlayer* closestCamper = Cast<ACamperPlayer>(closestPlayerInShape);
+                        bool unhookedPriorityCheck = Cast<ACamperPlayer>(closestPlayerInShape) == nullptr ||
+                            IsValid(closestCamper) == false ||
+                            closestCamper->IsActorBeingDestroyed() == true ||
+                            IsValid(closestCamper) == false ||
+                            closestCamper->IsValidImpl() == false ||
+                            closestCamper->IsHooked() == true;
+
+                        if (unhookedPriorityCheck == true ||
+                            FVector::DistSquared(this->GetActorLocation(), player->GetActorLocation()) < distanceOfClosestTarget)
                         {
-                            for (UActorComponent* Component : BlockerOwner->OwnedComponents)
-                            {
-                                if (Component == CurrentInteraction)
-                                {
-                                    bIsValid = false;
-                                }
-                            }
+                            closestPlayerInShape = player;
+                            distanceOfClosestTarget = FMath::Min(distanceOfClosestTarget, FVector::DistSquared(this->GetActorLocation(), player->GetActorLocation()));
                         }
                     }
                 }
@@ -4354,1062 +3867,910 @@ bool ADBDPlayer::IsBlockerValid(const ADBDPlayer* target, UPrimitiveComponent* b
         }
     }
 
-    return bIsValid;
+    return closestPlayerInShape;
 }
-bool ADBDPlayer::CanInteract()
+
+// starts at line 3816
+bool ADBDPlayer::FilterAttackBlockers(const ADBDPlayer* target, UPrimitiveComponent* blocker) const
 {
-    if (this->IsInteracting)
+    if (blocker != nullptr && IsValid(blocker) == true)
     {
-        return false;
-    }
-
-    ADBDPlayer* InteractingPlayer = this->_interactingPlayer;
-
-    if (IsValid(InteractingPlayer))
-    {
-        if (InteractingPlayer->IsValidImpl())
+        ECollisionResponse response = blocker->GetCollisionResponseToChannel(ECC_Pawn);
+        if (response == ECR_Block)
         {
-            return false;
+            return this->IsBlockerValid(target, blocker);
         }
     }
 
-    return true;
+    return false;
 }
+
+// starts at line 3830
+bool ADBDPlayer::IsBlockerValid(const ADBDPlayer* target, UPrimitiveComponent* blocker) const
+{
+    bool result = true;
+
+    if (IsValid(target) == true &&
+        target->IsActorBeingDestroyed() == false &&
+        IsValid(target) == true &&
+        target->IsValidImpl() == true)
+    {
+        UPlayerInteractionHandler* interactionHandler = target->_interactionHandler;
+
+        if (IsValid(interactionHandler) == true)
+        {
+            UInteractionDefinition* interactionDefinition = interactionHandler->_currentInteraction;
+
+            if (IsValid(interactionDefinition) == true &&
+                interactionDefinition->OwnerBlocksAttack == false &&
+                IsValid(blocker->GetOwner()) == true &&
+                blocker->GetOwner()->IsActorBeingDestroyed() == false &&
+                IsValid(blocker->GetOwner()) == true)
+            {
+                for (UActorComponent* component : blocker->GetOwner()->OwnedComponents)
+                {
+                    if (component == interactionDefinition)
+                    {
+                        result = false;
+                    }
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+// starts at line 3858
+bool ADBDPlayer::CanInteract()
+{
+    return this->IsInteracting == false &&
+        (IsValid(this->_interactingPlayer) == false ||
+         this->_interactingPlayer->IsActorBeingDestroyed() == true ||
+         IsValid(this->_interactingPlayer) == false ||
+         this->_interactingPlayer->IsValidImpl() == false);
+}
+
+// starts at line 3864
 bool ADBDPlayer::HasGameEnded() const
 {
-    UWorld* World = this->GetWorld();
-
-    if (World == nullptr)
+    if (IsValid(this->GetWorld()) == true &&
+        IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)) == true &&
+        Cast<ADBDGameState>(this->GetWorld()->GameState)->IsActorBeingDestroyed() == false &&
+        IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)) == true)
     {
-        return false;
+        return Cast<ADBDGameState>(this->GetWorld()->GameState)->IsGameEnded;
     }
 
-    if (World->IsPendingKill() != false)
-    {
-        return false;
-    }
-
-    AGameState* GameState = World->GameState;
-
-    if (GameState == nullptr)
-    {
-        return false;
-    }
-
-    ADBDGameState* DBDGameState = Cast<ADBDGameState>(GameState);
-
-    if (DBDGameState == nullptr)
-    {
-        return false;
-    }
-
-    if (DBDGameState->IsPendingKill() != false)
-    {
-        return false;
-    }
-
-    if (DBDGameState->bActorIsBeingDestroyed != false)
-    {
-        return false;
-    }
-
-    return DBDGameState->IsGameEnded;
+    return false;
 }
+
+// starts at line 3873
 bool ADBDPlayer::CanAttack()
 {
-    if (this->CanAttack_BP() == false)
-    {
-        return false;
-    }
-
-    if (this->CanAttack_Internal() == false)
-    {
-        return false;
-    }
-    return true;
+    return this->CanAttack_BP() == true && this->CanAttack_Internal() == true;
 }
+
+// starts at line 3917
 void ADBDPlayer::Authority_OnSlashed(ADBDPlayer* attacker)
 {
     if (this->Role == ENetRole::ROLE_Authority)
     {
         if (this->IsInteracting == true)
         {
-            if (this->_interactionHandler != nullptr)
-            {
-                UInteractionDefinition* currentInteraction = this->_interactionHandler->_currentInteraction;
+            UInteractionDefinition* interactionDef = this->_interactionHandler->_currentInteraction;
 
-                if (IsValid(currentInteraction) == true)
+            if (IsValid(interactionDef) == true)
+            {
+                if (interactionDef->CancelOnHit == true)
                 {
-                    if (currentInteraction->CancelOnHit == true)
-                    {
-                        this->Client_SendCancelInteraction();
-                    }
+                    this->Client_SendCancelInteraction(); /* UNREAL AUTO GENERATED FUNCTION */
                 }
             }
         }
 
-        ADBDPlayer* guidingPlayer = this->_guidingPlayer;
-
-        if (IsValid(guidingPlayer) == true)
+        if (IsValid(this->_guidingPlayer) == true &&
+            this->_guidingPlayer->IsActorBeingDestroyed() == false &&
+            IsValid(this->_guidingPlayer) == true &&
+            this->_guidingPlayer->IsValidImpl() == true &&
+            IsValid(this->_guidingPlayer->_interactionHandler) == true &&
+            IsValid(this->_guidingPlayer->_interactionHandler->_currentInteraction) == true)
         {
-            if (guidingPlayer->IsValidImpl() == true)
+            UInteractionDefinition* interactionDef = this->_guidingPlayer->GetCurrentInteraction();
+            if (interactionDef->CancelOnHit == true)
             {
-                UPlayerInteractionHandler* guideInteractionHandler = guidingPlayer->_interactionHandler;
-
-                if (IsValid(guideInteractionHandler) == true)
-                {
-                    UInteractionDefinition* guideCurrentInteraction = guideInteractionHandler->_currentInteraction;
-
-                    if (IsValid(guideCurrentInteraction) == true)
-                    {
-                        UInteractionDefinition* activeInteraction = guidingPlayer->GetCurrentInteraction();
-
-                        if (activeInteraction != nullptr)
-                        {
-                            if (activeInteraction->CancelOnHit == true)
-                            {
-                                guidingPlayer->Client_SendCancelInteraction();
-                            }
-                        }
-                    }
-                }
+                this->_guidingPlayer->Client_SendCancelInteraction(); /* UNREAL AUTO GENERATED FUNCTION */
             }
         }
     }
 }
+
+// starts at line 3950
 void ADBDPlayer::AppendPerksTo(TArray<UPerk*>& OutPerks) const
 {
-
-    for (int i = 0; i < this->_perks.Num(); i++)
+    for (UPerk* perk : this->_perks)
     {
-        UPerk* currentPerk = this->_perks[i];
-
-        if (IsValid(currentPerk) == true)
+        if (IsValid(perk) == true)
         {
-            OutPerks.Add(currentPerk);
+            OutPerks.Add(perk);
         }
     }
 }
+
+// starts at line 3962
 void ADBDPlayer::AppendOfferingsTo(TArray<FOffering>& OutOfferings) const
 {
-    for (int i = 0; i < this->_offerings.Num(); i++)
+    for (const FOffering& offering : this->_offerings)
     {
-        OutOfferings.Add(this->_offerings[i]);
+        OutOfferings.Add(offering);
     }
 }
+
+// starts at line 3974
 void ADBDPlayer::AppendStatusEffectsTo(TArray<UStatusEffect*>& OutStatusEffects) const
 {
-    for (int i = 0; i < this->_statusEffects.Num(); i++)
+    for (UStatusEffect* statusEffect : this->_statusEffects)
     {
-        UStatusEffect* currentEffect = this->_statusEffects[i];
-
-        if (IsValid(currentEffect) == true)
+        if (IsValid(statusEffect) == true)
         {
-            OutStatusEffects.Add(currentEffect);
+            OutStatusEffects.Add(statusEffect);
         }
     }
 }
+
+// starts at line 3992
 TArray<UItemModifier*> ADBDPlayer::GetItemModifiers() const
 {
-    TArray<UItemModifier*> Result;
-
-    if (this->Inventory.Num() > 0)
+    if (this->Inventory.Num() > 0 &&
+        IsValid(this->Inventory[0]) == true &&
+        this->Inventory[0]->IsActorBeingDestroyed() == false &&
+        IsValid(this->Inventory[0]) == true)
     {
-        ACollectable* Item = this->Inventory[0];
-
-        if (IsValid(Item))
-        {
-            Result = Item->GetItemModifiers();
-        }
+        return this->Inventory[0]->GetItemModifiers();
     }
 
-    return Result;
+    return TArray<UItemModifier*>();
 }
+
+// starts at line 4003
 void ADBDPlayer::AuthorityTriggerSprint()
 {
     if (this->Role == ENetRole::ROLE_Authority)
     {
-        this->Multicast_TriggerSprint();
+        this->Multicast_TriggerSprint(); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
+
+// starts at line 4013
 void ADBDPlayer::AuthorityTriggerSprintWithParams(float duration, float cooldown, UCurveFloat* curve, FName effector)
 {
     if (this->Role == ENetRole::ROLE_Authority)
     {
-        this->Multicast_TriggerSprintWithParams(duration, curve, effector);
+        this->Multicast_TriggerSprintWithParams(duration, curve, effector); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
+
+// starts at line 4027
 void ADBDPlayer::Multicast_TriggerSprintWithParams_Implementation(float duration, UCurveFloat* curve, FName effector)
 {
-    UDBDCharacterMovementComponent* dbdMoveComp = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetWorld()->GetGameInstance());
 
-    UDBDGameInstance* dbdGameInstance = nullptr;
-    if (this->GetWorld() != nullptr)
+    if (IsValid(movementComponent) == true && IsValid(gameInstance) == true)
     {
-        dbdGameInstance = Cast<UDBDGameInstance>(this->GetWorld()->GetGameInstance());
-    }
-
-    if (dbdMoveComp != nullptr && IsValid(dbdMoveComp) == true &&
-        dbdGameInstance != nullptr && IsValid(dbdGameInstance) == true)
-    {
-        UPerkManager* perkManager = this->GetPerkManager();
-
-        if (perkManager != nullptr)
-        {
-            float modifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySprintDuration, EGameplayModifierSource::VE_All);
-
-            float finalDuration = (modifier + 1.0f) * duration;
-
-            dbdMoveComp->_sprintSpeedBoostDurationTimer.Reset(finalDuration);
-
-            dbdMoveComp->OnSprintMaxSpeedCurve = curve;
-
-            dbdMoveComp->SprintEffector = effector;
-        }
+        movementComponent->_sprintSpeedBoostDurationTimer.Reset((static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetPerkModifier(EGameplayModifierType::VE_ModifySprintDuration, EGameplayModifierSource::VE_All) + 1.0f) * duration);
+        movementComponent->OnSprintMaxSpeedCurve = curve;
+        movementComponent->SprintEffector = effector;
     }
 }
+
+// starts at line 4042
 void ADBDPlayer::Multicast_TriggerSprint_Implementation()
 {
-    UDBDCharacterMovementComponent* dbdMoveComp = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetWorld()->GetGameInstance());
 
-    UDBDGameInstance* dbdGameInstance = nullptr;
-    if (this->GetWorld() != nullptr)
+    if (IsValid(movementComponent) == true && IsValid(gameInstance) == true)
     {
-        dbdGameInstance = Cast<UDBDGameInstance>(this->GetWorld()->GetGameInstance());
-    }
-
-    if (dbdMoveComp != nullptr && IsValid(dbdMoveComp) == true &&
-        dbdGameInstance != nullptr && IsValid(dbdGameInstance) == true)
-    {
-        UPerkManager* perkManager = this->GetPerkManager();
-
-        if (perkManager != nullptr)
-        {
-            float modifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifySprintDuration, EGameplayModifierSource::VE_All);
-
-            UDBDDesignTunables* tunables = dbdGameInstance->GetDesignTunables();
-
-            float baseDuration = tunables->GetTunableValue(TunableValues::CAMPER_SPRINT_DURATION, true);
-
-            float finalDuration = (modifier + 1.0f) * baseDuration;
-
-            dbdMoveComp->_sprintSpeedBoostDurationTimer.Reset(finalDuration);
-
-            dbdMoveComp->SprintEffector = FName(NAME_None);
-        }
+        movementComponent->_sprintSpeedBoostDurationTimer.Reset((static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetPerkModifier(EGameplayModifierType::VE_ModifySprintDuration, EGameplayModifierSource::VE_All) + 1.0f) * gameInstance->DesignTunables->GetTunableValue(TunableValues::CAMPER_SPRINT_DURATION, true));
+        movementComponent->SprintEffector = FName("");
     }
 }
+
+// starts at line 4133
 bool ADBDPlayer::HasClearPathToTarget(FVector targetPosition) const
 {
-    FVector StartPosition = FVector::ZeroVector;
+    FHitResult hit;
 
-    if (this->RootComponent != nullptr)
-    {
-        StartPosition = this->RootComponent->GetComponentLocation();
-    }
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
+    params.Player = this;
 
-    UDBDUtilities::FCapsuleParams CapsuleParams;
-
-    CapsuleParams.StepHeight = this->ClearPathTestStepHeight;
-    CapsuleParams.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    CapsuleParams.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-
-    CapsuleParams.Player = this;
-
-    FHitResult OutHitResult;
-
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::HasClearPathToTarget(World, CapsuleParams, StartPosition, targetPosition, OutHitResult);
+    return UDBDUtilities::HasClearPathToTarget(this->GetWorld(), params, this->GetActorLocation(), targetPosition, hit);
 }
+
+// starts at line 4139
 bool ADBDPlayer::HasClearPathToTargetWithIgnore(FVector targetPosition, const TArray<AActor*>& ignoreActors) const
 {
-    TSet<AActor*> IgnoredActorsSet;
+    FHitResult hit;
+    TSet<AActor*> ignoreActorSet;
 
-    for (AActor* Actor : ignoreActors)
+    for (AActor* actor : ignoreActors)
     {
-        IgnoredActorsSet.Add(Actor);
+        ignoreActorSet.Emplace(actor);
     }
 
-    FVector StartPosition = FVector::ZeroVector;
-    if (this->RootComponent != nullptr)
-    {
-        StartPosition = this->RootComponent->GetComponentLocation();
-    }
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
+    params.IgnoreActors.Append(ignoreActorSet);
+    params.Player = this;
 
-    UDBDUtilities::FCapsuleParams CapsuleParams;
-
-    CapsuleParams.StepHeight = this->ClearPathTestStepHeight;
-    CapsuleParams.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    CapsuleParams.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-
-    CapsuleParams.IgnoreActors.Append(IgnoredActorsSet);
-
-    CapsuleParams.Player = this;
-
-    FHitResult OutHitResult;
-
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::HasClearPathToTarget(World, CapsuleParams, StartPosition, targetPosition, OutHitResult);
+    return UDBDUtilities::HasClearPathToTarget(this->GetWorld(), params, this->GetActorLocation(), targetPosition, hit);
 }
+
+// starts at line 4150
 bool ADBDPlayer::HasClearPathToTarget(FVector targetPosition, const TSet<AActor*>* ignoreActors) const
 {
-    FVector StartPosition = FVector::ZeroVector;
-
-    USceneComponent* RootComp = this->RootComponent;
-
-    if (RootComp != nullptr)
-    {
-        StartPosition = RootComp->GetComponentLocation();
-    }
-
-    FHitResult OutHitResult;
-
-    return this->HasClearPathToTarget(StartPosition, targetPosition, ignoreActors, OutHitResult);
+    FHitResult hit;
+    return this->HasClearPathToTarget(this->GetActorLocation(), targetPosition, ignoreActors, hit);
 }
-bool ADBDPlayer::HasClearPathToTarget(FVector targetPosition, const TSet<AActor*>* ignoreActors, FHitResult* outHitResult) const
+
+// starts at line 4156
+bool ADBDPlayer::HasClearPathToTarget(FVector targetPosition, const TSet<AActor*>* ignoreActors, FHitResult& outHitResult) const
 {
-    FVector StartPosition = FVector::ZeroVector;
-
-    USceneComponent* RootComp = this->RootComponent;
-
-    if (RootComp != nullptr)
-    {
-        StartPosition = RootComp->GetComponentLocation();
-    }
-
-    return this->HasClearPathToTarget(StartPosition, targetPosition, ignoreActors, *outHitResult);
+    return this->HasClearPathToTarget(this->GetActorLocation(), targetPosition, ignoreActors, outHitResult);
 }
-bool ADBDPlayer::HasClearPathToTarget(FVector StartPosition, FVector EndPosition, const TSet<AActor*>* IgnoreActors, FHitResult* OutHitResult) const
+
+// starts at line 4161
+bool ADBDPlayer::HasClearPathToTarget(FVector startPosition, FVector endPosition, const TSet<AActor*>* ignoreActors, FHitResult& outHitResult) const
 {
-    UDBDUtilities::FCapsuleParams CapsuleParams;
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
 
-    CapsuleParams.StepHeight = this->ClearPathTestStepHeight;
-    CapsuleParams.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    CapsuleParams.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-
-    if (IgnoreActors != nullptr)
+    if (ignoreActors != nullptr)
     {
-        CapsuleParams.IgnoreActors.Append(*IgnoreActors);
+        params.IgnoreActors.Append(*ignoreActors);
     }
 
-    CapsuleParams.Player = this;
+    params.Player = this;
 
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::HasClearPathToTarget(World, CapsuleParams, StartPosition, EndPosition, *OutHitResult);
+    return UDBDUtilities::HasClearPathToTarget(this->GetWorld(), params, startPosition, endPosition, outHitResult);
 }
-bool ADBDPlayer::HasClearPathToTarget(FVector StartPosition, FVector EndPosition, const TSet<AActor*>* IgnoreActors, FHitResult* OutHitResult, const TArray<FDBDResponseChannel>* AdditionalCollisionResponses) const
+
+// starts at line 4176
+bool ADBDPlayer::HasClearPathToTarget(FVector startPosition, FVector endPosition, const TSet<AActor*>* ignoreActors, FHitResult& outHitResult, const TArray<FDBDResponseChannel>& additionalCollisionResponses) const
 {
-    UDBDUtilities::FCapsuleParams CapsuleParams;
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
 
-    CapsuleParams.StepHeight = this->ClearPathTestStepHeight;
-    CapsuleParams.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    CapsuleParams.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-
-    if (IgnoreActors != nullptr)
+    if (ignoreActors != nullptr)
     {
-        CapsuleParams.IgnoreActors.Append(*IgnoreActors);
+        params.IgnoreActors.Append(*ignoreActors);
     }
 
-    if (AdditionalCollisionResponses != nullptr)
-    {
-        if (AdditionalCollisionResponses->Num() > 0)
-        {
-            CapsuleParams.AdditionalCollisionResponses.Append(*AdditionalCollisionResponses);
-        }
-    }
+    params.AdditionalCollisionResponses.Append(additionalCollisionResponses);
+    params.Player = this;
 
-    CapsuleParams.Player = this;
-
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::HasClearPathToTarget(World, CapsuleParams, StartPosition, EndPosition, *OutHitResult);
+    return UDBDUtilities::HasClearPathToTarget(this->GetWorld(), params, startPosition, endPosition, outHitResult);
 }
+
+// starts at line 4193
 bool ADBDPlayer::IsLocationClear(FVector targetPosition) const
 {
-    FHitResult HitResult(ForceInit);
-    HitResult.Time = 1.0f;
+    FHitResult hit;
 
-    UDBDUtilities::FCapsuleParams CapsuleParams;
+    UDBDUtilities::FCapsuleParams params;
+    params.RadiusMultiplier = this->LocationClearTestRadiusMultiplier;
+    params.HeightMultiplier = this->LocationClearTestHeightMultiplier;
+    params.Player = this;
 
-    CapsuleParams.RadiusMultiplier = this->LocationClearTestRadiusMultiplier;
-    CapsuleParams.HeightMultiplier = this->LocationClearTestHeightMultiplier;
-
-    CapsuleParams.Player = this;
-
-    UWorld* World = this->GetWorld();
-
-    bool bIsClear = UDBDUtilities::IsLocationClear(World, CapsuleParams, targetPosition, HitResult);
-
-    return bIsClear;
+    return UDBDUtilities::IsLocationClear(this->GetWorld(), params, targetPosition, hit);
 }
+
+// starts at line 4199
 bool ADBDPlayer::IsLocationClear(FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>& additionalCollisionResponses) const
 {
-    FHitResult HitResult(ForceInit);
-    HitResult.Time = 1.0f;
-
-    return this->IsLocationClear(targetPosition, ignoreActors, additionalCollisionResponses, HitResult);
+    FHitResult hit;
+    return this->IsLocationClear(targetPosition, ignoreActors, additionalCollisionResponses, hit);
 }
+
+// starts at line 4204
 bool ADBDPlayer::IsLocationClear(FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>& additionalCollisionResponses, FHitResult& outHitResult) const
 {
-    UDBDUtilities::FCapsuleParams CapsuleParams;
-
-    CapsuleParams.RadiusMultiplier = this->LocationClearTestRadiusMultiplier;
-    CapsuleParams.HeightMultiplier = this->LocationClearTestHeightMultiplier;
-
-    CapsuleParams.Player = this;
+    UDBDUtilities::FCapsuleParams params;
+    params.RadiusMultiplier = this->LocationClearTestRadiusMultiplier;
+    params.HeightMultiplier = this->LocationClearTestHeightMultiplier;
 
     if (ignoreActors != nullptr)
     {
-        CapsuleParams.IgnoreActors.Append(*ignoreActors);
+        params.IgnoreActors.Append(*ignoreActors);
     }
 
-    if (additionalCollisionResponses.Num() > 0)
-    {
-        CapsuleParams.AdditionalCollisionResponses.Append(additionalCollisionResponses);
-    }
+    params.AdditionalCollisionResponses.Append(additionalCollisionResponses);
+    params.Player = this;
 
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::IsLocationClear(World, CapsuleParams, targetPosition, outHitResult);
+    return UDBDUtilities::IsLocationClear(this->GetWorld(), params, targetPosition, outHitResult);
 }
+
+// starts at line 4220
 FVector ADBDPlayer::FindFurthestClearLocationBetweenPoints(FVector startPosition, FVector targetPosition) const
 {
-    FHitResult OutHitResult;
+    FHitResult hit;
 
-    UDBDUtilities::FCapsuleParams Params;
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
+    params.Player = this;
 
-    Params.StepHeight = this->ClearPathTestStepHeight;
-    Params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    Params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-    Params.Player = this;
-
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::FindFurthestClearLocationBetweenPoints(World, Params, startPosition, targetPosition, OutHitResult);
+    return UDBDUtilities::FindFurthestClearLocationBetweenPoints(this->GetWorld(), params, startPosition, targetPosition, hit);
 }
-FVector ADBDPlayer::FindFurthestClearLocationBetweenPoints(FVector startPosition, FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>* additionalCollisionResponses) const
-{
-    FHitResult OutHitResult;
 
-    return this->FindFurthestClearLocationBetweenPoints(startPosition, targetPosition, ignoreActors, additionalCollisionResponses, OutHitResult);
+// starts at line 4226
+FVector ADBDPlayer::FindFurthestClearLocationBetweenPoints(FVector startPosition, FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>& additionalCollisionResponses) const
+{
+    FHitResult hit;
+    return this->FindFurthestClearLocationBetweenPoints(startPosition, targetPosition, ignoreActors, additionalCollisionResponses, hit);
 }
-FVector ADBDPlayer::FindFurthestClearLocationBetweenPoints(FVector startPosition, FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>* additionalCollisionResponses, FHitResult& outHitResult) const
+
+// starts at line 4233
+FVector ADBDPlayer::FindFurthestClearLocationBetweenPoints(FVector startPosition, FVector targetPosition, const TSet<AActor*>* ignoreActors, const TArray<FDBDResponseChannel>& additionalCollisionResponses, FHitResult& outHitResult) const
 {
-    outHitResult = FHitResult();
-
-    UDBDUtilities::FCapsuleParams Params;
-
-    Params.StepHeight = this->ClearPathTestStepHeight;
-    Params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
-    Params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
-    Params.Player = this;
+    UDBDUtilities::FCapsuleParams params;
+    params.StepHeight = this->ClearPathTestStepHeight;
+    params.RadiusMultiplier = this->ClearPathTestRadiusMultiplier;
+    params.HeightMultiplier = this->ClearPathTestHeightMultiplier;
 
     if (ignoreActors != nullptr)
     {
-        Params.IgnoreActors.Append(*ignoreActors);
+        params.IgnoreActors.Append(*ignoreActors);
     }
 
-    if (additionalCollisionResponses != nullptr && additionalCollisionResponses->Num() > 0)
-    {
-        Params.AdditionalCollisionResponses.Append(*additionalCollisionResponses);
-    }
+    params.AdditionalCollisionResponses.Append(additionalCollisionResponses);
+    params.Player = this;
 
-    UWorld* World = this->GetWorld();
-
-    return UDBDUtilities::FindFurthestClearLocationBetweenPoints(World, Params, startPosition, targetPosition, outHitResult);
+    return UDBDUtilities::FindFurthestClearLocationBetweenPoints(this->GetWorld(), params, startPosition, targetPosition, outHitResult);
 }
+
+// starts at line 4249
 float ADBDPlayer::GetClearPathTestCapsuleRadius() const
 {
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
+    UCapsuleComponent* capsule = this->CapsuleComponent;
 
-    if (Capsule != nullptr && Capsule->IsValidLowLevel() == true)
+    if (IsValid(capsule) == true)
     {
-        FVector Scale3D = Capsule->GetComponentScale();
-
-        float AbsScaleX = FMath::Abs(Scale3D.X);
-        float AbsScaleY = FMath::Abs(Scale3D.Y);
-        float AbsScaleZ = FMath::Abs(Scale3D.Z);
-
-        float MinScale = FMath::Min(AbsScaleX, FMath::Min(AbsScaleY, AbsScaleZ));
-
-        float ScaledRadius = MinScale * Capsule->CapsuleRadius;
-
-        return ScaledRadius * this->ClearPathTestRadiusMultiplier;
+        return FMath::Min(FMath::Min(FMath::Abs(capsule->GetComponentScale().X), FMath::Abs(capsule->GetComponentScale().Y)), FMath::Abs(capsule->GetComponentScale().Z)) * capsule->CapsuleRadius * this->ClearPathTestRadiusMultiplier;
     }
 
     return 0.0f;
 }
+
+// starts at line 4257
 bool ADBDPlayer::IsUsingGamepad() const
 {
     return this->_isUsingGamepad;
 }
+
+// starts at line 4262
 float ADBDPlayer::GetSprintDurationTimerPercentage() const
 {
-    UPawnMovementComponent* MoveComp = this->GetMovementComponent();
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
 
-    UDBDCharacterMovementComponent* DBDMoveComp = Cast<UDBDCharacterMovementComponent>(MoveComp);
-
-    if (DBDMoveComp)
+    if (IsValid(movementComponent) == true)
     {
-        return DBDMoveComp->SprintDurationTimer.GetPercentTimeLeft();
+        return movementComponent->_sprintSpeedBoostDurationTimer.GetPercentTimeLeft();
     }
 
     return 0.0f;
 }
+
+// starts at line 4272
 bool ADBDPlayer::IsSprinting() const
 {
-    UPawnMovementComponent* MovementComponent = this->GetMovementComponent();
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
 
-    if (MovementComponent != nullptr)
+    if (IsValid(movementComponent) == true)
     {
-        UDBDCharacterMovementComponent* DBDMovement = Cast<UDBDCharacterMovementComponent>(MovementComponent);
-
-        if (DBDMovement != nullptr && DBDMovement->IsPendingKill() == false)
-        {
-
-            return !DBDMovement->_sprintSpeedBoostDurationTimer.IsDone();
-        }
+        return movementComponent->_sprintSpeedBoostDurationTimer.IsDone() == false;
     }
 
     return false;
 }
+
+// starts at line 4282
 bool ADBDPlayer::CanSprint() const
 {
-    UDBDCharacterMovementComponent* DBDMovementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
 
-    if (IsValid(DBDMovementComponent) == false)
+    if (IsValid(movementComponent) == false)
     {
         return false;
     }
 
-    if (DBDMovementComponent->CanSprint() == false)
-    {
-        return false;
-    }
-
-    if (this->IsExhausted() != false)
+    if (movementComponent->CanSprint() == false || this->IsExhausted() == true)
     {
         return false;
     }
 
     return true;
 }
+
+// starts at line 4292
 bool ADBDPlayer::IsExhausted() const
 {
-    const IPerkManagerOwnerInterface* PerkOwnerInterface = static_cast<const IPerkManagerOwnerInterface*>(this);
-
-    UPerkManager* PerkManager = PerkOwnerInterface->GetPerkManager();
-
-    if (PerkManager != nullptr)
+    if (IsValid(static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()) == true)
     {
-        if (PerkManager->IsPendingKill() == false)
+        TArray<UGameplayModifierContainer*> combinedEffects;
+        static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetAllEffects(combinedEffects, EGameplayModifierSource::VE_All);
+
+        for (UGameplayModifierContainer* effect : combinedEffects)
         {
-            TArray<UGameplayModifierContainer*> CombinedEffects;
-
-            PerkManager->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
-
-            for (int32_t i = 0; i < CombinedEffects.Num(); i++)
+            if (IsValid(effect) == true && effect->HasFlag(EGameplayModifierFlag::VE_IsExhausted) == true && effect->m_bIsApplicable != false)
             {
-                UGameplayModifierContainer* Effect = CombinedEffects[i];
-
-                if (Effect != nullptr && Effect->IsPendingKill() == false)
-                {
-                    if (Effect->HasFlag(EGameplayModifierFlag::VE_IsExhausted) == true)
-                    {
-                        if (Effect->m_bIsApplicable != false)
-                        {
-                            return true;
-                        }
-                    }
-                }
+                return true;
             }
         }
     }
 
     return false;
 }
+
+// starts at line 4297
 FName ADBDPlayer::GetSprintEffector() const
 {
-    UPawnMovementComponent* MoveComp = this->GetMovementComponent();
+    UDBDCharacterMovementComponent* movementComponent = Cast<UDBDCharacterMovementComponent>(this->GetMovementComponent());
 
-    UDBDCharacterMovementComponent* DBDMoveComp = Cast<UDBDCharacterMovementComponent>(MoveComp);
-
-    if (DBDMoveComp)
+    if (IsValid(movementComponent) == true)
     {
-        return DBDMoveComp->SprintEffector;
+        return movementComponent->SprintEffector;
     }
 
-    return NAME_None;
+    return FName("");
 }
 
+// starts at line 4308
 void ADBDPlayer::SetFeetOnGround(bool feetOnGround)
 {
     this->_feetAreOnGround = feetOnGround;
 }
+
+// starts at line 4313
 bool ADBDPlayer::GetFeetOnGround() const
 {
     return this->_feetAreOnGround;
 }
-float ADBDPlayer::GetNonPlayerSpecificTunableValue(FName Key) const
+
+// starts at line 4318
+float ADBDPlayer::GetNonPlayerSpecificTunableValue(FName key) const
 {
-    UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
 
-    if (GameInstance)
+    if (IsValid(gameInstance) == true)
     {
-        UDBDDesignTunables* Tunables = GameInstance->GetDesignTunables();
+        UDBDDesignTunables* designTunables = gameInstance->DesignTunables;
 
-        if (IsValid(Tunables))
+        if (IsValid(designTunables) == true)
         {
-            return Tunables->GetTunableValue(Key, false);
+            return designTunables->GetTunableValue(key, false);
         }
     }
 
     return 0.0f;
 }
-float ADBDPlayer::GetTunableValue(FName Key, float DefaultValue, bool WarnIfRowMissing) const
+
+// starts at line 4333
+float ADBDPlayer::GetTunableValue(FName key, float defaultValue, bool warnIfRowMissing) const
 {
-    float OutValue = 0.0f;
+    float tunableValue = 0.0f;
 
-    UDataTable* CharacterTable = this->TunableDB.Get();
-    if (UDBDDesignTunables::GetTunableValue(CharacterTable, Key, OutValue))
+    if (UDBDDesignTunables::GetTunableValue(this->TunableDB.Get(), key, tunableValue) == true)
     {
-        return OutValue;
+        return tunableValue;
     }
 
-    UDataTable* GlobalTable = this->GlobalTunableDB.Get();
-    if (UDBDDesignTunables::GetTunableValue(GlobalTable, Key, OutValue))
+    if (UDBDDesignTunables::GetTunableValue(this->GlobalTunableDB.Get(), key, tunableValue) == true)
     {
-        return OutValue;
+        return tunableValue;
     }
 
-    return this->GetMasterTunableValue(Key, DefaultValue, WarnIfRowMissing);
+    return this->GetMasterTunableValue(key, defaultValue, warnIfRowMissing);
 }
-float ADBDPlayer::GetMasterTunableValue(FName key, float defaultValue, bool warnIfRowMissing) const
+
+// starts at line 4357
+float ADBDPlayer::GetMasterTunableValue(FName& key, float defaultValue, bool warnIfRowMissing) const
 {
-    UGameInstance* GameInstance = this->GetGameInstance();
-    if (!GameInstance)
+    float result = defaultValue;
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+
+    if (IsValid(gameInstance) == true)
     {
-        return defaultValue;
+        UDBDDesignTunables* designTunables = gameInstance->DesignTunables;
+        result = designTunables->GetTunableValue(FName(*(this->CharacterName + TEXT("_") + key.ToString())), defaultValue, warnIfRowMissing);
     }
 
-    if (!GameInstance->IsA(UDBDGameInstance::StaticClass()))
-    {
-        return defaultValue;
-    }
-
-    auto* DesignTunables = Cast<UDBDGameInstance>(GameInstance)->GetDesignTunables();
-
-    FString LookupKeyString;
-
-    if (this->CharacterName.Len() > 0)
-    {
-        LookupKeyString = this->CharacterName + TEXT("_") + key.ToString();
-    }
-    else
-    {
-        LookupKeyString = key.ToString();
-    }
-
-    FName FinalKey(*LookupKeyString);
-
-    return DesignTunables->GetTunableValue(FinalKey, defaultValue, warnIfRowMissing);
+    return result;
 }
+
+// starts at line 4369
 bool ADBDPlayer::CanInteractWith(const UInteractionDefinition* interaction)
 {
     return !this->GetCharacterMovement()->IsFalling();
 }
+
+// starts at line 4374
 void ADBDPlayer::NotifyEquipedItemUpdated()
 {
     this->OnEquippedItemUpdated.ExecuteIfBound();
 }
+
+// starts at line 4379
 ADBDPlayerState* ADBDPlayer::GetDBDPlayerState() const
 {
-    return Cast<ADBDPlayerState>(this->GetPlayerState());
+    return SafeCast<ADBDPlayerState>(this->PlayerState);
 }
+
+// starts at line 4384
 void ADBDPlayer::OnLevelReadyToPlay()
 {
     if (this->Role == ROLE_Authority)
     {
         this->Authority_SpawnLoadoutPerks();
-
         this->Authority_SpawnLoadoutItemAddons();
     }
 
-    if (this->PlayerState != nullptr)
+    ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
+    if (IsValid(dbdPlayerState) == true &&
+        dbdPlayerState->IsActorBeingDestroyed() == false &&
+        IsValid(dbdPlayerState) == true)
     {
-        ADBDPlayerState* dbdPlayerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-        if (dbdPlayerState != nullptr)
-        {
-            if (IsValid(dbdPlayerState) == true && dbdPlayerState->bActorIsBeingDestroyed == false)
-            {
-                dbdPlayerState->OnPlayerPawnBecomingActive();
-            }
-        }
+        dbdPlayerState->OnPlayerPawnBecomingActive();
     }
 
     this->_isReadyToPlay = true;
 }
+
+// starts at line 4401
 void ADBDPlayer::OnAllPlayerLoaded()
 {
     if (this->Role == ROLE_Authority)
     {
         const FPlayerPersistentData* persistentData = this->GetPlayerPersistentData();
-
-        if (persistentData != nullptr)
+        if (persistentData != nullptr && persistentData->SavedData.SharedData.SelectedCharacterCustomization.Num() != 0)
         {
-            if (persistentData->SavedData.SharedData.SelectedCharacterCustomization.Num() != 0)
-            {
-                this->Multicast_SetCustomization(persistentData->SavedData.SharedData.SelectedCharacterCustomization);
-            }
+            this->Multicast_SetCustomization(persistentData->SavedData.SharedData.SelectedCharacterCustomization);
         }
     }
 }
+
+// starts at line 4409
 void ADBDPlayer::DBD_TogglePrintServerPositionUpdateEnabled()
 {
-    this->_printServerPositionUpdateEnabled = (this->_printServerPositionUpdateEnabled == false);
+    this->_printServerPositionUpdateEnabled = !this->_printServerPositionUpdateEnabled;
 }
+
+// starts at line 4414
 bool ADBDPlayer::GetIsInteracting() const
 {
     return this->IsInteracting;
 }
+
+// starts at line 4419
 bool ADBDPlayer::IsSnapping() const
 {
     UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
 
-    if (SnappingComponent != nullptr)
+    if (IsValid(SnappingComponent) == true)
     {
-        if (SnappingComponent->IsPendingKill() == false)
-        {
-            return SnappingComponent->IsSnapping();
-        }
+        return SnappingComponent->IsSnapping();
     }
 
     return false;
 }
+
+// starts at line 4429
 bool ADBDPlayer::IsSnappingPosition() const
 {
     UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
 
-    if (SnappingComponent != nullptr)
+    if (IsValid(SnappingComponent) == true)
     {
-        if (SnappingComponent->IsPendingKill() == false)
-        {
-            return SnappingComponent->_snapPosition;
-        }
+        return SnappingComponent->_snapPosition;
     }
 
     return false;
 }
+
+// starts at line 4439
 bool ADBDPlayer::IsSnappingRotation() const
 {
     UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
 
-    if (SnappingComponent != nullptr)
+    if (IsValid(SnappingComponent) == true)
     {
-        if (SnappingComponent->IsPendingKill() == false)
-        {
-            return SnappingComponent->_snapRotation;
-        }
+        return SnappingComponent->_snapRotation;
     }
 
     return false;
 }
+
+// starts at line 4449
 void ADBDPlayer::SetIsInteracting(bool value)
 {
     this->IsInteracting = value;
 }
+
+// starts at line 4459
 void ADBDPlayer::SetIsSwappingInteraction(bool value)
 {
     this->_isSwappingInteraction = value;
 }
+
+// starts at line 4464
 void ADBDPlayer::OnFinishedPlaying()
 {
-    UPlayerInteractionHandler* interactionHandler = this->_interactionHandler;
-
-    if (interactionHandler != nullptr && IsValid(interactionHandler) == true)
+    if (IsValid(this->_interactionHandler) == true)
     {
-        interactionHandler->_scanForInteractions = false;
+        this->_interactionHandler->_scanForInteractions = false;
 
-        UInputComponent* inputComp = this->InputComponent;
-
-        if (inputComp != nullptr && IsValid(inputComp) == true)
+        if (IsValid(this->InputComponent) == true)
         {
-            inputComp->ClearActionBindings();
+            this->InputComponent->ClearActionBindings();
         }
     }
 }
+
+// starts at line 4488
 bool ADBDPlayer::GetIsInterrupting() const
 {
     return this->_isInterrupting;
 }
+
+// starts at line 4492
 void ADBDPlayer::SetIsInterrupting(bool isInterrupting)
 {
     this->_isInterrupting = isInterrupting;
 }
+
+// starts at line 4498
 bool ADBDPlayer::ArePlayersHandsFullOfBearTraps() const
 {
-    UPerkManager* perkManager = this->GetPerkManager();
-
-    float extraTrapModifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyMaximumBearTrapCapacity, EGameplayModifierSource::VE_All);
-
-    int32 extraTrapCapacity = FMath::RoundToInt(extraTrapModifier);
-
-    int32 maxBearTrapCapacity = extraTrapCapacity + 1;
-
-    return this->GetItemCountByID(BEARTRAP_ID) >= maxBearTrapCapacity;
+    return this->GetItemCountByID(BEARTRAP_ID) >= FMath::RoundToInt(static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetPerkModifier(EGameplayModifierType::VE_ModifyMaximumBearTrapCapacity, EGameplayModifierSource::VE_All)) + 1;
 }
+
+// starts at line 4503
 USceneComponent* ADBDPlayer::GetItemDropOffTransform() const
 {
     return this->_itemDropOffPosition;
 }
+
+// starts at line 4507
 bool ADBDPlayer::HasClearPathToItemDropOffPosition() const
 {
-    USceneComponent* DropOffComponent = this->_itemDropOffPosition;
-
-    FVector DropOffLocation = DropOffComponent->GetComponentLocation();
-
-    return this->HasClearPathToTarget(DropOffLocation);
+    return this->HasClearPathToTarget(this->_itemDropOffPosition->GetComponentLocation());
 }
+
+// starts at line 4512
 void ADBDPlayer::DBD_ToggleForceAuthoritativeMovement()
 {
-    bool bShouldEnable = (this->_authoritativeMovementFlags._flags & (1 << 2)) == 0;
-
-    this->Server_SetForceAuthoritativeMovement(bShouldEnable);
+    this->Server_SetForceAuthoritativeMovement(((this->_authoritativeMovementFlags._flags >> 2) & 1) == 0);
 }
+
+// starts at line 4517
 void ADBDPlayer::Server_SetForceAuthoritativeMovement_Implementation(bool value)
 {
     this->Multicast_SetForceAuthoritativeMovement(value);
 }
+
+// starts at line 4527
 void ADBDPlayer::Multicast_SetForceAuthoritativeMovement_Implementation(bool value)
 {
     this->SetAuthoritativeMovementFlag(EAuthoritativeMovementFlag::CHEAT, value);
 }
+
+bool ADBDPlayer::Multicast_SetForceAuthoritativeMovement_Validate(bool Value)
+{
+    return true;
+}
+
+// starts at line 4543
 void ADBDPlayer::UpdateCharacterCollisions()
 {
-    ECollisionResponse NewResponse = this->GetPawnCollisionChannel();
+    ECollisionResponse collisionResponse = this->GetPawnCollisionChannel();
 
-    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, NewResponse);
-
-    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, NewResponse);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, collisionResponse);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, collisionResponse);
 }
+
+// starts at line 4550
 void ADBDPlayer::Server_SetEthereal_Implementation(bool enabled)
 {
     this->Multicast_SetEthereal(enabled);
 }
+
+// starts at line 4559
 void ADBDPlayer::Multicast_SetEthereal_Implementation(bool enabled)
 {
     this->SetEthereal(enabled);
 }
-void ADBDPlayer::SetEthereal(bool Enabled)
+
+// starts at line 4568
+void ADBDPlayer::SetEthereal(bool enabled)
 {
-    ECollisionResponse NewResponse = Enabled ? ECR_Ignore : ECR_Block;
-
-    if (this->CapsuleComponent != nullptr)
-    {
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldStatic, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldDynamic, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, NewResponse);
-
-        this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel15, NewResponse);
-    }
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_Pawn, enabled ? ECR_Ignore : ECR_Block);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, enabled ? ECR_Ignore : ECR_Block);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldStatic, enabled ? ECR_Ignore : ECR_Block);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_WorldDynamic, enabled ? ECR_Ignore : ECR_Block);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, enabled ? ECR_Ignore : ECR_Block);
+    this->CapsuleComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel15, enabled ? ECR_Ignore : ECR_Block);
 }
+
+// starts at line 4578
 void ADBDPlayer::Server_SetWindowFreeCam_Implementation(bool enabled)
 {
     this->Multicast_SetWindowFreeCam(enabled);
 }
+
+// starts at line 4587
 void ADBDPlayer::Multicast_SetWindowFreeCam_Implementation(bool enabled)
 {
     this->_windowFreeCam = enabled;
 }
+
+// starts at line 4596
 void ADBDPlayer::Server_SetReverseTraverseEnabled_Implementation(bool enabled)
 {
     this->Multicast_SetReverseTraverseEnabled(enabled);
 }
+
+// starts at line 4605
 void ADBDPlayer::Multicast_SetReverseTraverseEnabled_Implementation(bool enabled)
 {
     this->_reverseTraverse = enabled;
 }
+
+// starts at line 4615
 void ADBDPlayer::Server_SetRunVaultEnabled_Implementation(bool enabled)
 {
     this->Multicast_SetRunVaultEnabled(enabled);
 }
+
+// starts at line 4624
 void ADBDPlayer::Multicast_SetRunVaultEnabled_Implementation(bool enabled)
 {
     this->_runVault = enabled;
 }
+
+// starts at line 4633
 void ADBDPlayer::Server_SetAuthoritativeMovement_Implementation(bool enabled)
 {
     this->Multicast_SetAuthoritativeMovement(enabled);
 }
+
+// starts at line 4642
 void ADBDPlayer::Multicast_SetAuthoritativeMovement_Implementation(bool enabled)
 {
     this->SetPawnAuthoritativeMovement(enabled);
 }
-bool ADBDPlayer::LineTraceSingleForFootIK(const FVector& Start, const FVector& End, bool bTraceComplex, FHitResult& OutHit)
+
+// starts at line 4656
+bool ADBDPlayer::LineTraceSingleForFootIK(FVector start, FVector end, bool traceComplex, FHitResult& outHit)
 {
-    FCollisionQueryParams QueryParams;
-    QueryParams.bTraceComplex = bTraceComplex;
+    FCollisionQueryParams queryParams;
+    queryParams.bTraceComplex = traceComplex;
+    queryParams.AddIgnoredActor(this);
+    queryParams.AddIgnoredActors(this->CapsuleComponent->MoveIgnoreActors);
 
-    QueryParams.AddIgnoredActor(this);
+    ECollisionChannel channel = this->CapsuleComponent->GetCollisionObjectType();
+    FCollisionResponseParams responseParams;
+    responseParams.CollisionResponse = this->CapsuleComponent->GetCollisionResponseToChannels();
 
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
-
-    if (Capsule != nullptr)
-    {
-        QueryParams.AddIgnoredActors(Capsule->MoveIgnoreActors);
-    }
-
-    ECollisionChannel TraceChannel = ECC_WorldStatic;
-    FCollisionResponseContainer ResponseContainer;
-
-    ResponseContainer.SetAllChannels(ECR_Block);
-
-    if (Capsule != nullptr)
-    {
-        TraceChannel = Capsule->GetCollisionObjectType();
-
-        ResponseContainer = Capsule->GetCollisionResponseToChannels();
-    }
-
-    FCollisionResponseParams ResponseParams(ResponseContainer);
-
-    UWorld* World = this->GetWorld();
-    if (World != nullptr)
-    {
-        return World->LineTraceSingleByChannel(OutHit, Start, End, TraceChannel, QueryParams, ResponseParams);
-    }
-
-    return false;
+    return this->GetWorld()->LineTraceSingleByChannel(outHit, start, end, channel, queryParams, responseParams);
 }
-void ADBDPlayer::SetEmulateGamepadForMouseYaw(bool Emulate)
-{
-    if (this->IsLocallyControlled() != false)
-    {
-        if (this->_emulateGamepadForMouseYaw != Emulate)
-        {
-            this->_emulateGamepadForMouseYaw = Emulate;
 
-            this->_emulatedYawInput = 0.0f;
-        }
+// starts at line 4676
+void ADBDPlayer::SetEmulateGamepadForMouseYaw(bool emulate)
+{
+    if (this->IsLocallyControlled() == true && this->_emulateGamepadForMouseYaw != emulate)
+    {
+        this->_emulateGamepadForMouseYaw = emulate;
+        this->_emulatedYawInput = 0.0f;
     }
 }
+
+// starts at line 4688
 void ADBDPlayer::SetYawScale(float yawScale, float adjustTime)
 {
-    if (this->IsLocallyControlled())
+    if (this->IsLocallyControlled() == true)
     {
-        ADBDPlayerController* PlayerController = this->GetPlayerController();
-
-        if (PlayerController != nullptr)
-        {
-            PlayerController->SetYawScale(yawScale, adjustTime);
-        }
+        this->GetPlayerController()->SetYawScale(yawScale, adjustTime);
     }
 }
-void ADBDPlayer::ResetYawScale(float AdjustTime)
+
+// starts at line 4695
+void ADBDPlayer::ResetYawScale(float adjustTime)
 {
-    if (this->IsLocallyControlled() != false)
+    if (this->IsLocallyControlled() == true)
     {
-        ADBDPlayerController* PlayerController = this->GetPlayerController();
+        this->GetPlayerController()->_yawInputScalingTimer.Reset(adjustTime);
+        this->GetPlayerController()->_previousConstantYawScale = this->GetPlayerController()->_constantYawScale;
+        this->GetPlayerController()->_previousAbsoluteYawScale = this->GetPlayerController()->_absoluteYawScale;
+        this->GetPlayerController()->_resettingYawScaling = true;
 
-        PlayerController->_yawInputScalingTimer.Reset(AdjustTime);
-
-        PlayerController->_previousConstantYawScale = PlayerController->_constantYawScale;
-        PlayerController->_previousAbsoluteYawScale = PlayerController->_absoluteYawScale;
-
-        PlayerController->_resettingYawScaling = true;
-
-        if (AdjustTime <= 0.0f)
+        if (adjustTime <= 0.0f)
         {
-            PlayerController->UpdateAxisScaling(0.0f, true);
+            this->GetPlayerController()->UpdateAxisScaling(0.0f, true);
         }
     }
 }
-void ADBDPlayer::SetPitchScale(float pitchScale, float adjustTime)
+
+// starts at line 4703
+void ADBDPlayer::SetPitchScale(float PitchScale, float adjustTime)
 {
-    if (this->IsLocallyControlled())
+    if (this->IsLocallyControlled() == true)
     {
-        ADBDPlayerController* PlayerController = this->GetPlayerController();
-
-        if (PlayerController != nullptr)
-        {
-            PlayerController->SetPitchScale(pitchScale, adjustTime);
-        }
+        this->GetPlayerController()->SetPitchScale(PitchScale, adjustTime);
     }
 }
-void ADBDPlayer::ResetPitchScale(float AdjustTime)
+
+// starts at line 4710
+void ADBDPlayer::ResetPitchScale(float adjustTime)
 {
-    if (this->IsLocallyControlled() != false)
+    if (this->IsLocallyControlled() == true)
     {
-        ADBDPlayerController* PlayerController = this->GetPlayerController();
+        this->GetPlayerController()->_pitchInputScalingTimer.Reset(adjustTime);
+        this->GetPlayerController()->_previousConstantPitchScale = this->GetPlayerController()->_constantPitchScale;
+        this->GetPlayerController()->_previousAbsolutePitchScale = this->GetPlayerController()->_absolutePitchScale;
+        this->GetPlayerController()->_resettingPitchScaling = true;
 
-        PlayerController->_pitchInputScalingTimer.Reset(AdjustTime);
-
-        PlayerController->_previousConstantPitchScale = PlayerController->_constantPitchScale;
-        PlayerController->_previousAbsolutePitchScale = PlayerController->_absolutePitchScale;
-
-        PlayerController->_resettingPitchScaling = true;
-
-        if (AdjustTime <= 0.0f)
+        if (adjustTime <= 0.0f)
         {
-            PlayerController->UpdateAxisScaling(0.0f, true);
+            this->GetPlayerController()->UpdateAxisScaling(0.0f, true);
         }
     }
 }
+
+// starts at line 4719
 bool ADBDPlayer::IsAuthoritativeMoveable() const
 {
-    if (this->_forcedAuthoritativeUnmoveable != false)
-    {
-        return false;
-    }
-
-    if (this->_authoritativeMovementFlags._flags != 0)
-    {
-        return false;
-    }
-
-    return true;
+    return this->_forcedAuthoritativeUnmoveable == false && this->_authoritativeMovementFlags._flags == 0;
 }
+
+// starts at line 4724
 void ADBDPlayer::Client_TryInteractionType_Implementation(EInputInteractionType interactionType, ADBDPlayer* requester)
 {
     this->TryInteractionType(interactionType, requester);
 }
-void ADBDPlayer::Local_RequestBlink(const FTransform& Destination)
+
+// starts at line 4734
+void ADBDPlayer::Local_RequestBlink(FTransform destination)
 {
     if (this->IsLocallyControlled())
     {
-        if (this->BlinkEvent != nullptr)
-        {
-            this->BlinkEvent->Add(true);
-        }
-
-        FRotator TargetRotation = Destination.GetRotation().Rotator();
-
-        FVector TargetLocation = Destination.GetTranslation();
-
-        this->Broadcast_BlinkDestination(TargetLocation, TargetRotation);
-
-        this->_blinkDestinationPosition = TargetLocation;
-        this->_blinkDestinationRotation = TargetRotation;
+        this->BlinkEvent->Send(true);
+        this->Broadcast_BlinkDestination(destination.GetTranslation(), destination.GetRotation().Rotator());
+        this->_blinkDestinationRotation = destination.GetRotation().Rotator();
+        this->_blinkDestinationPosition = destination.GetTranslation();
     }
 }
+
+// starts at line 4745
 void ADBDPlayer::Broadcast_BlinkDestination_Implementation(FVector position, FRotator rotation)
 {
     if (this->Role == ROLE_Authority)
     {
-        this->Broadcast_Multicast_BlinkDestination(position, rotation);
+        this->Broadcast_Multicast_BlinkDestination(position, rotation); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
+
+// starts at line 4758
 void ADBDPlayer::Broadcast_Multicast_BlinkDestination_Implementation(FVector position, FRotator rotation)
 {
     if (this->IsLocallyControlled() == false)
@@ -5418,563 +4779,404 @@ void ADBDPlayer::Broadcast_Multicast_BlinkDestination_Implementation(FVector pos
         this->_blinkDestinationRotation = rotation;
     }
 }
+
+// starts at line 4777
 void ADBDPlayer::SetReverseMontage(bool reverse)
 {
-    UAnimMontage* CurrentMontage = this->GetCurrentMontage();
-
-    if (CurrentMontage != nullptr && IsValid(CurrentMontage))
+    if (IsValid(this->GetCurrentMontage()) == true)
     {
-        float CurrentRate = CurrentMontage->RateScale;
-
-        bool bShouldFlip = false;
-
-        if (reverse)
+        if (reverse == true)
         {
-            if (CurrentRate >= 0.0f)
+            if (this->GetCurrentMontage()->RateScale >= 0.0f)
             {
-                bShouldFlip = true;
+                this->GetCurrentMontage()->RateScale = -this->GetCurrentMontage()->RateScale;
             }
         }
         else
         {
-            if (CurrentRate <= 0.0f)
+            if (this->GetCurrentMontage()->RateScale <= 0.0f)
             {
-                bShouldFlip = true;
+                this->GetCurrentMontage()->RateScale = -this->GetCurrentMontage()->RateScale;
             }
         }
-
-        if (bShouldFlip)
-        {
-            CurrentMontage->RateScale = -CurrentRate;
-        }
     }
 }
-FInteractionPlayerProperties* ADBDPlayer::GetInteractionPlayerProperties() const
+
+// starts at line 4792
+FInteractionPlayerProperties& ADBDPlayer::GetInteractionPlayerProperties()
 {
-    if (this->_interactionHandler != nullptr)
-    {
-        return &this->_interactionHandler->_currentInteractionPlayerProperties;
-    }
-
-    return nullptr;
+    return this->_interactionHandler->_currentInteractionPlayerProperties;
 }
+
+// starts at line 4797
 void ADBDPlayer::Server_SetDebugFailAllInteractions_Implementation(bool enabled)
 {
     this->_debugFailAllInteractions = enabled;
 }
+
+// starts at line 4806
 bool ADBDPlayer::IsInTerrorRadius() const
 {
-    UWorld* World = this->GetWorld();
-    if (World == nullptr)
+    if (IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)) == true &&
+        Cast<ADBDGameState>(this->GetWorld()->GameState)->IsActorBeingDestroyed() == false &&
+        IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)) == true)
     {
-        return false;
+        if (IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher) == true &&
+            Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher->IsActorBeingDestroyed() == false &&
+            IsValid(Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher) == true &&
+            Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher->IsValidImpl() == true)
+        {
+            return Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher->_terrorRadius >
+                this->GetDistanceTo(Cast<ADBDGameState>(this->GetWorld()->GameState)->Slasher);
+        }
     }
 
-    AGameState* GameState = World->GameState;
-    if (GameState == nullptr)
-    {
-        return false;
-    }
-
-    ADBDGameState* DBDGameState = Cast<ADBDGameState>(GameState);
-
-    if (DBDGameState == nullptr || DBDGameState->IsPendingKill() || DBDGameState->IsActorBeingDestroyed())
-    {
-        return false;
-    }
-
-    ASlasherPlayer* Killer = DBDGameState->Slasher;
-
-    if (Killer == nullptr)
-    {
-        return false;
-    }
-
-    if (Killer->IsPendingKill() || Killer->IsActorBeingDestroyed())
-    {
-        return false;
-    }
-
-    if (Killer->IsValidImpl() == false)
-    {
-        return false;
-    }
-
-    float TerrorRadius = Killer->_terrorRadius;
-
-    float DistanceToKiller = this->GetDistanceTo(Killer);
-
-    return TerrorRadius > DistanceToKiller;
+    return false;
 }
+
+// starts at line 4816
 bool ADBDPlayer::K2_SetActorLocationByBottomCapsule(FVector NewLocation, bool bSweep, FHitResult& SweepHitResult)
 {
-    FHitResult* HitResultPtr = bSweep ? &SweepHitResult : nullptr;
-
-    return this->SetActorLocationByCapsuleBottom(NewLocation, bSweep, HitResultPtr);
+    return this->SetActorLocationByCapsuleBottom(NewLocation, bSweep, bSweep ? &SweepHitResult : nullptr);
 }
+
+// starts at line 4821
 bool ADBDPlayer::SetActorLocationByCapsuleBottom(const FVector& NewLocation, bool bSweep, FHitResult* OutSweepHitResult)
 {
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
-
-    FVector Scale3D = Capsule->GetComponentTransform().GetScale3D();
-
-    float MinAbsScale = FMath::Min3(FMath::Abs(Scale3D.X), FMath::Abs(Scale3D.Y), FMath::Abs(Scale3D.Z));
-
-    float ScaledOffset = Capsule->GetUnscaledCapsuleHalfHeight() * MinAbsScale;
-
-    FVector NewActorLocation = NewLocation + (FVector::UpVector * ScaledOffset);
-
-    return this->SetActorLocation(NewActorLocation, bSweep, OutSweepHitResult, ETeleportType::None);
+    return this->SetActorLocation(
+        NewLocation + FVector::UpVector * (this->CapsuleComponent->CapsuleHalfHeight * FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().X), FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().Y), FMath::Abs(this->CapsuleComponent->GetComponentScale().Z)))),
+        bSweep, OutSweepHitResult, ETeleportType::None);
 }
-FVector ADBDPlayer::GetActorLocationFromFeetLocation(const FVector& FeetLocation) const
+
+// starts at line 4826
+FVector ADBDPlayer::GetActorLocationFromFeetLocation(FVector FeetLocation) const
 {
-    UCapsuleComponent* Capsule = this->CapsuleComponent;
-
-    FVector Scale3D = Capsule->GetComponentScale();
-
-    float AbsScaleX = FMath::Abs(Scale3D.X);
-    float AbsScaleY = FMath::Abs(Scale3D.Y);
-    float AbsScaleZ = FMath::Abs(Scale3D.Z);
-
-    float MinScale = FMath::Min(AbsScaleX, FMath::Min(AbsScaleY, AbsScaleZ));
-
-    float ScaledHalfHeight = MinScale * Capsule->CapsuleHalfHeight;
-
-    FVector Result = FeetLocation + (FVector::UpVector * ScaledHalfHeight);
-
-    return Result;
+    return FeetLocation + FVector::UpVector * (this->CapsuleComponent->CapsuleHalfHeight * FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().X), FMath::Min(FMath::Abs(this->CapsuleComponent->GetComponentScale().Y), FMath::Abs(this->CapsuleComponent->GetComponentScale().Z))));
 }
-UDBDGameInstance* ADBDPlayer::GetDBDGameInstance() const
+
+// starts at line 4832
+UDBDGameInstance* ADBDPlayer::GetDBDGameInstance()
 {
     return Cast<UDBDGameInstance>(this->GetGameInstance());
 }
+
+// starts at line 4853
 void ADBDPlayer::BuildInteractionKeys()
 {
-    for (int32 interactionTypeIndex = 0; interactionTypeIndex < 31; ++interactionTypeIndex)
+    for (int32 iit = 0; iit < 31; ++iit)
     {
-        FName finalKeyName;
-        EInputInteractionType interactionType = static_cast<EInputInteractionType>(interactionTypeIndex);
-
-        UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
-
-        if (IsValid(gameInstance) == true)
+        FName key;
+        if (IsValid(Cast<UDBDGameInstance>(this->GetGameInstance())) == true &&
+            IsValid(Cast<UDBDGameInstance>(this->GetGameInstance())->KeyDisplayInfo) == true &&
+            IsValid(this->GetPlayerController()) == true && this->GetPlayerController()->IsActorBeingDestroyed() == false && IsValid(this->GetPlayerController()) == true &&
+            IsValid(SafeCast<ADBDPlayerState>(this->PlayerState)) == true && SafeCast<ADBDPlayerState>(this->PlayerState)->IsActorBeingDestroyed() == false && IsValid(SafeCast<ADBDPlayerState>(this->PlayerState)) == true)
         {
-            ADBDPlayerController* playerController = this->GetPlayerController();
-
-            if (IsValid(playerController) == true)
+            FName actionName = Cast<UDBDGameInstance>(this->GetGameInstance())->KeyDisplayInfo->GetActionForInteractionType(
+                SafeCast<ADBDPlayerState>(this->PlayerState)->GameRole,
+                static_cast<EInputInteractionType>(iit),
+                this->_isUsingGamepad,
+                false);
+            FKey inputKey = Cast<UDBDGameInstance>(this->GetGameInstance())->KeyDisplayInfo->GetFirstKeyForAction(
+                this->GetPlayerController()->PlayerInput,
+                actionName,
+                this->_isUsingGamepad);
+            if (inputKey.GetFName().IsNone() == false)
             {
-                ADBDPlayerState* playerState = Cast<ADBDPlayerState>(this->PlayerState);
-
-                if (IsValid(playerState) == true)
-                {
-                    UDBDKeyDisplayInfo* keyDisplayInfo = gameInstance->KeyDisplayInfo;
-
-                    if (keyDisplayInfo != nullptr)
-                    {
-                        FName mappedActionName = keyDisplayInfo->GetActionForInteractionType(
-                            playerState->GameRole,
-                            interactionType,
-                            this->_isUsingGamepad,
-                            false
-                        );
-
-                        FKey inputKey = keyDisplayInfo->GetFirstKeyForAction(
-                            playerController->PlayerInput,
-                            mappedActionName,
-                            this->_isUsingGamepad
-                        );
-
-                        if (inputKey.GetFName().IsNone() == false)
-                        {
-                            finalKeyName = inputKey.GetFName();
-                        }
-                    }
-                }
+                key = inputKey.GetFName();
             }
         }
 
-        if (finalKeyName.IsNone() == true)
+        if (key.IsNone() == true)
         {
-            FString enumString = Enum::ToString(interactionType);
-
-            if (enumString.IsEmpty() == false)
-            {
-                finalKeyName = FName(*enumString);
-            }
-            else
-            {
-                finalKeyName = FName(TEXT(""));
-            }
+            key = FName(*Enum::ToString(static_cast<EInputInteractionType>(iit)));
         }
 
-        this->InteractionKeys[interactionTypeIndex] = finalKeyName;
+        this->InteractionKeys[iit] = key;
     }
 }
+
+// starts at line 4865
 float ADBDPlayer::GetBlinkTime() const
 {
-    float Result = 0.01f;
-
-    UWorld* World = this->GetWorld();
-    if (World != nullptr)
+    float blinkTime = 0.01f;
+    UDBDGameInstance* gameInstance = Cast<UDBDGameInstance>(this->GetGameInstance());
+    if (IsValid(gameInstance) == true)
     {
-        UDBDGameInstance* GameInstance = Cast<UDBDGameInstance>(World->GetGameInstance());
-
-        if (GameInstance != nullptr)
-        {
-            UDBDDesignTunables* Tunables = GameInstance->DesignTunables;
-
-            if (Tunables != nullptr)
-            {
-                float BaseTime = Tunables->GetTunableValue(TunableValues::SLASHER_BLINK_REAPPEARANCE_TIME);
-
-                float PerkModifier = 0.0f;
-                UPerkManager* PerkMgr = this->GetPerkManager();
-                if (PerkMgr != nullptr)
-                {
-                    PerkModifier = PerkMgr->GetPerkModifier(EGameplayModifierType::VE_ModifyNurseReappearanceTimeMultiplicative, EGameplayModifierSource::VE_All);
-                }
-
-                float ModifiedTime = BaseTime * (1.0f + PerkModifier);
-
-                float BaseRange = Tunables->GetTunableValue(TunableValues::SLASHER_BLINK_BASE_RANGE);
-
-                float InverseRange = 1.0f / BaseRange;
-
-                float DistanceScaler = InverseRange * this->CurrentBlinkDistance;
-
-                float CalculatedTime = ModifiedTime * DistanceScaler;
-
-                float MinTime = Tunables->GetTunableValue(TunableValues::SLASHER_BLINK_REAPPEARANCE_TIME_MINIMUM);
-
-                if (CalculatedTime >= MinTime)
-                {
-                    Result = CalculatedTime;
-                }
-                else
-                {
-                    Result = MinTime;
-                }
-            }
-        }
+        blinkTime = gameInstance->DesignTunables->GetTunableValue(TunableValues::SLASHER_BLINK_REAPPEARANCE_TIME, false) * (1.0f + static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetPerkModifier(EGameplayModifierType::VE_ModifyNurseReappearanceTimeMultiplicative, EGameplayModifierSource::VE_All));
+        blinkTime *= (1.0f / gameInstance->DesignTunables->GetTunableValue(TunableValues::SLASHER_BLINK_BASE_RANGE, false)) * this->CurrentBlinkDistance;
+        blinkTime = FMath::Max(blinkTime, gameInstance->DesignTunables->GetTunableValue(TunableValues::SLASHER_BLINK_REAPPEARANCE_TIME_MINIMUM, false));
     }
-
-    return Result;
+    return blinkTime;
 }
+
+// starts at line 4879
 void ADBDPlayer::DBDLog(FString logText)
 {
     UE_LOG(LogInteraction, Log, TEXT("%s"), *logText);
 }
+
+// starts at line 4884
 UActorComponent* ADBDPlayer::GetFirstComponentByClass(TSubclassOf<UActorComponent> ComponentClass) const
 {
     return this->GetComponentByClass(ComponentClass);
 }
+
+// starts at line 4889
 bool ADBDPlayer::HasDamageImmunity() const
 {
-    const IPerkManagerOwnerInterface* PerkOwnerInterface = static_cast<const IPerkManagerOwnerInterface*>(this);
-
-    UPerkManager* PerkManager = PerkOwnerInterface->GetPerkManager();
-
-    if (PerkManager != nullptr)
+    if (static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager() != nullptr)
     {
-        TArray<UGameplayModifierContainer*> CombinedEffects;
-
-        PerkManager->GetAllEffects(CombinedEffects, EGameplayModifierSource::VE_All);
-
-        for (int32_t i = 0; i < CombinedEffects.Num(); i++)
+        TArray<UGameplayModifierContainer*> combinedEffects;
+        static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager()->GetAllEffects(combinedEffects, EGameplayModifierSource::VE_All);
+        for (UGameplayModifierContainer* effect : combinedEffects)
         {
-            UGameplayModifierContainer* Effect = CombinedEffects[i];
-
-            if (Effect != nullptr)
+            if (IsValid(effect) == true && effect->HasFlag(EGameplayModifierFlag::VE_ImmuneToDamageAndTraps) == true && effect->m_bIsApplicable != false)
             {
-                if (Effect->IsPendingKill() == false)
-                {
-                    if (Effect->HasFlag(EGameplayModifierFlag::VE_ImmuneToDamageAndTraps) == true)
-                    {
-                        if (Effect->m_bIsApplicable != false)
-                        {
-                            return true;
-                        }
-                    }
-                }
+                return true;
             }
         }
     }
-
     return false;
 }
+
+// starts at line 4894
 void ADBDPlayer::TriggerTrapImmunity(float duration)
 {
-    if (duration > UDBDUtilTimer::GetTimeLeft(this->_trapImmunityTimer))
+    if (duration > this->_trapImmunityTimer.GetTimeLeft())
     {
         this->_trapImmunityTimer.Reset(duration);
     }
 }
+
+// starts at line 4902
 float ADBDPlayer::GetRemainingTrapImmunityDuration() const
 {
-    return UDBDUtilTimer::GetTimeLeft(this->_trapImmunityTimer);
+    return this->_trapImmunityTimer.GetTimeLeft();
 }
+
+// starts at line 4907
 bool ADBDPlayer::HasTrapImmunity() const
 {
-    if (this->_trapImmunityTimer.IsDone() == false)
-    {
-        return true;
-    }
-
-    if (this->HasDamageImmunity() != false)
-    {
-        return true;
-    }
-
-    return false;
+    return this->_trapImmunityTimer.IsDone() == false || this->HasDamageImmunity() == true;
 }
+
+// starts at line 4913
 void ADBDPlayer::MoveIgnoreActorAdd(AActor* ActorToIgnore)
 {
-
-    if (!this->IgnoreActors.Contains(ActorToIgnore))
+    if (this->IgnoreActors.Contains(ActorToIgnore) == false)
     {
         this->IgnoreActors.AddUnique(ActorToIgnore);
-
         Super::MoveIgnoreActorAdd(ActorToIgnore);
     }
-
 }
+
+// starts at line 4923
 void ADBDPlayer::MoveIgnoreActorRemove(AActor* ActorToIgnore)
 {
-    if (this->IgnoreActors.Contains(ActorToIgnore))
+    if (this->IgnoreActors.Contains(ActorToIgnore) == true)
     {
         this->IgnoreActors.Remove(ActorToIgnore);
-
-        bool bAuthStillIgnoring = false;
-
-        if (this->_authoritativeMovementComponent != nullptr)
-        {
-            bAuthStillIgnoring = this->_authoritativeMovementComponent->IsIgnoringActor(ActorToIgnore);
-        }
-
-        if (!bAuthStillIgnoring)
+        if (this->_authoritativeMovementComponent->IsIgnoringActor(ActorToIgnore) == false)
         {
             Super::MoveIgnoreActorRemove(ActorToIgnore);
         }
     }
 }
+
+// starts at line 4935
 void ADBDPlayer::AuthoritativeMovementIgnoreActorAdd(AActor* ActorToIgnore)
 {
-  this->MoveIgnoreActorAdd(ActorToIgnore);
+    Super::MoveIgnoreActorAdd(ActorToIgnore);
 }
+
+// starts at line 4940
 void ADBDPlayer::AuthoritativeMovementIgnoreActorRemove(AActor* ActorToIgnore)
 {
     if (this->IgnoreActors.Contains(ActorToIgnore) == false)
     {
-        this->MoveIgnoreActorRemove(ActorToIgnore);
+        Super::MoveIgnoreActorRemove(ActorToIgnore);
     }
 }
+
+// starts at line 4966
 void ADBDPlayer::ResetMeshRelativePosition()
 {
-    if (this->Mesh != nullptr)
-    {
-        FVector TargetLocation = this->BaseTranslationOffset;
-
-        FQuat TargetRotation = this->Mesh->RelativeRotation.Quaternion();
-
-        this->Mesh->SetRelativeLocationAndRotation(TargetLocation, TargetRotation, false, nullptr, ETeleportType::None);
-    }
+    this->Mesh->SetRelativeLocation(this->BaseTranslationOffset, false, nullptr, ETeleportType::None);
 }
+
+// starts at line 4971
 void ADBDPlayer::ResetMeshRelativeRotation()
 {
-    ADBDPlayer* DefaultObject = this->GetClass()->GetDefaultObject<ADBDPlayer>();
-
-    if (DefaultObject != nullptr)
-    {
-        USkeletalMeshComponent* DefaultMesh = DefaultObject->Mesh;
-
-        if (this->Mesh != nullptr && DefaultMesh != nullptr)
-        {
-            FRotator DefaultRotation = DefaultMesh->RelativeRotation;
-
-            this->Mesh->SetRelativeRotation(DefaultRotation, false, nullptr, ETeleportType::None);
-        }
-    }
+    this->Mesh->SetRelativeRotation(this->GetClass()->GetDefaultObject<ADBDPlayer>()->Mesh->RelativeRotation, false, nullptr, ETeleportType::None);
 }
+
+// starts at line 4977
 void ADBDPlayer::Server_SetDebugSnapPoint_Implementation(bool enabled)
 {
     this->Multicast_SetDebugSnapPoint(enabled);
 }
+
+// starts at line 5020
 void ADBDPlayer::Server_SetDebugCarry_Implementation(bool enabled)
 {
     this->Multicast_SetDebugCarry(enabled);
 }
+
+// starts at line 5040
 EPlayerRole ADBDPlayer::GetPlayerRole() const
 {
-    ADBDPlayerState* State = Cast<ADBDPlayerState>(this->GetPlayerState());
-
-    if (State)
+    if (IsValid(SafeCast<ADBDPlayerState>(this->PlayerState)) == true && SafeCast<ADBDPlayerState>(this->PlayerState)->IsActorBeingDestroyed() == false && IsValid(SafeCast<ADBDPlayerState>(this->PlayerState)) == true)
     {
-        return State->GameRole;
+        return SafeCast<ADBDPlayerState>(this->PlayerState)->GameRole;
     }
-
     return EPlayerRole::VE_None;
 }
-UCharacterSnappingComponent* ADBDPlayer::GetCharacterSnappingComponent()
+
+// starts at line 5049
+UCharacterSnappingComponent* ADBDPlayer::GetCharacterSnappingComponent() const
 {
     return this->_characterSnappingComponent;
 }
+
+// starts at line 5054
 void ADBDPlayer::SnapCharacter(bool snapPosition, FVector position, float stopSnapDistance, bool snapRotation, FRotator rotation, float time, bool useZCoord, bool sweepOnFinalSnap)
 {
-    UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
-
-    if (SnappingComponent != nullptr && IsValid(SnappingComponent))
+    if (IsValid(this->_characterSnappingComponent) == true)
     {
-        SnappingComponent->SnapCharacter(
-            snapPosition,
-            position,
-            stopSnapDistance,
-            snapRotation,
-            rotation,
-            time,
-            useZCoord,
-            sweepOnFinalSnap
-        );
+        this->_characterSnappingComponent->SnapCharacter(snapPosition, position, stopSnapDistance, snapRotation, rotation, time, useZCoord, sweepOnFinalSnap);
     }
 }
+
+// starts at line 5062
 void ADBDPlayer::StopSnap(bool snap)
 {
-    UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
-
-    if (SnappingComponent != nullptr && IsValid(SnappingComponent))
+    if (IsValid(this->_characterSnappingComponent) == true)
     {
-        SnappingComponent->Stop(snap);
+        this->_characterSnappingComponent->Stop(snap);
     }
 }
+
+// starts at line 5070
 void ADBDPlayer::ServerResetMeshRelativeOffSet_Implementation()
 {
     this->Multicast_ServerResetMeshRelativeOffSet();
 }
+
+// starts at line 5080
 void ADBDPlayer::Multicast_ServerResetMeshRelativeOffSet_Implementation()
 {
     this->ResetMeshRelativePosition();
 }
+
+// starts at line 5089
 bool ADBDPlayer::IsAnyEditorWorld() const
 {
-    UWorld* World = this->GetWorld();
-
-    if (World != nullptr)
+    if (IsValid(this->GetWorld()) == true)
     {
-        if (World->IsPendingKill() == false)
+        if (this->GetWorld()->WorldType == EWorldType::PIE ||
+            this->GetWorld()->WorldType == EWorldType::Editor ||
+            this->GetWorld()->WorldType == EWorldType::Preview)
         {
-
-            if (World->WorldType == EWorldType::PIE ||
-                World->WorldType == EWorldType::Editor ||
-                World->WorldType == EWorldType::Preview)
-            {
-                return true;
-            }
+            return true;
         }
     }
-
     return false;
 }
+
+// starts at line 5101
 bool ADBDPlayer::IsPreviewWorld() const
 {
-    UWorld* World = this->GetWorld();
-
-    if (World != nullptr)
+    if (IsValid(this->GetWorld()) == true)
     {
-        if (World->IsPendingKill() == false)
+        if (this->GetWorld()->WorldType == EWorldType::Editor ||
+            this->GetWorld()->WorldType == EWorldType::Preview)
         {
-
-            if (World->WorldType == EWorldType::Editor ||
-                World->WorldType == EWorldType::Preview)
-            {
-                return true;
-            }
+            return true;
         }
     }
-
     return false;
 }
-ECollisionChannel ADBDPlayer::GetPawnCollisionChannel() const
+
+// starts at line 5112
+ECollisionResponse ADBDPlayer::GetPawnCollisionChannel() const
 {
-
-    static IConsoleVariable* CVarEnablePawnCollision = IConsoleManager::Get().FindConsoleVariable(TEXT("dbd.EnablePawnCollision"));
-    if (this->_authoritativeMovementFlags.PackedFlags != 0 || CVarEnablePawnCollision->GetInt() == 0)
-    {
-        return ECC_WorldDynamic;
-    }
-
-    return ECC_Pawn;
+    return this->_authoritativeMovementFlags._flags == 0 && CVarEnablePawnCollision.GetValueOnGameThread() != 0 ? ECR_Block : ECR_Overlap;
 }
+
+// starts at line 5117
 void ADBDPlayer::Multicast_SetInteractingPlayer_Implementation(ADBDPlayer* interactingPlayer)
 {
     this->_interactingPlayer = interactingPlayer;
 }
-void ADBDPlayer::SetFirstPersonModelEnabled(bool Enabled, bool Force)
+
+// starts at line 5122
+void ADBDPlayer::SetFirstPersonModelEnabled(bool enabled, bool force)
 {
-    if (this->_isInFirstPerson != Enabled || Force)
+    if (this->_isInFirstPerson == enabled && force == false)
     {
-        this->_isInFirstPerson = Enabled;
+        return;
+    }
 
-        this->OnFirstPersonModeChanged.Broadcast(Enabled);
+    this->_isInFirstPerson = enabled;
+    this->OnFirstPersonModeChanged.Broadcast(enabled);
 
-        if (this->_isHeadHidden != Enabled)
+    if (this->_isHeadHidden != enabled)
+    {
+        this->_isHeadHidden = enabled;
+        this->OnHeadHidden(enabled);
+    }
+
+    UCustomizedSkeletalMesh* mesh = this->GetCustomizedSkeletalMesh();
+    if (IsValid(mesh) == false)
+    {
+        return;
+    }
+
+    for (int32 i = 0; i < this->EffectCameraTypeSettings.Num(); ++i)
+    {
+        bool visible = false;
+        if (enabled == true)
         {
-            this->_isHeadHidden = Enabled;
-
-            this->OnHeadHidden(Enabled);
+            visible = this->EffectCameraTypeSettings[i].VisibilityInFirstPerson;
         }
-
-        UCustomizedSkeletalMesh* CustomizedMesh = this->GetCustomizedSkeletalMesh();
-
-        if (CustomizedMesh != nullptr)
+        else
         {
-            for (const FEffectCameraTypeSettings& Setting : this->EffectCameraTypeSettings)
-            {
-                bool bIsVisible = false;
-
-                if (Enabled)
-                {
-                    bIsVisible = Setting.bVisibleInFirstPerson;
-                }
-                else
-                {
-                    bIsVisible = Setting.bVisibleInThirdPerson;
-                }
-
-                CustomizedMesh->SetVfxsVisibility(Setting.Category, bIsVisible);
-            }
+            visible = this->EffectCameraTypeSettings[i].VisibilityInThirdPerson;
         }
+        mesh->SetVfxsVisibility(this->EffectCameraTypeSettings[i].CategoryName, visible);
     }
 }
+
+// starts at line 5158
 bool ADBDPlayer::IsRootMotionAllowed() const
 {
-    static IConsoleVariable* CVarEnableRootMotionDuringSnap = IConsoleManager::Get().FindConsoleVariable(TEXT("dbd.EnableRootMotionDuringSnap"));
-    if (CVarEnableRootMotionDuringSnap->GetInt() == 0)
+    if (CVarEnableRootMotionDuringSnap.GetValueOnGameThread() == 0 &&
+        IsValid(this->_characterSnappingComponent) == true &&
+        this->_characterSnappingComponent->IsSnapping() == true)
     {
-        UCharacterSnappingComponent* SnappingComponent = this->_characterSnappingComponent;
-
-        if (SnappingComponent != nullptr && SnappingComponent->IsPendingKill() == false)
-        {
-            if (SnappingComponent->IsSnapping() == true)
-            {
-                return false;
-            }
-        }
+        return false;
     }
-
     return Super::IsRootMotionAllowed();
 }
+
+// starts at line 5170
 void ADBDPlayer::HideHead(bool hidden)
 {
-    if (this->_isHeadHidden != hidden)
+    if (this->_isHeadHidden == hidden)
     {
-        this->_isHeadHidden = hidden;
-
-        this->OnHeadHidden(hidden);
+        return;
     }
+    this->_isHeadHidden = hidden;
+    this->OnHeadHidden(hidden);
 }
+
+// starts at line 5179
 bool ADBDPlayer::IsHeadHidden() const
 {
     return this->_isHeadHidden;
 }
+
+// starts at line 5184
 void ADBDPlayer::FellOutOfWorld(const UDamageType& dmgType)
 {
     if (this->_inParadise == true)
@@ -5984,84 +5186,78 @@ void ADBDPlayer::FellOutOfWorld(const UDamageType& dmgType)
 
     UE_LOG(LogActor, Warning, TEXT("ADBDPlayer: Actor falling out of world."));
 
-    TArray<FAnalyticsEventAttribute> Attributes;
-    UBHVRAnalytics::RecordEvent(TEXT("FellOutOfWorld"), Attributes);
+    UBHVRAnalytics::RecordEvent(TEXT("FellOutOfWorld"), TArray<FAnalyticsEventAttribute>());
 
-    FVector TargetLocation;
-
-    FVector CurrentLocation = FVector::ZeroVector;
-    if (this->GetRootComponent() != nullptr)
+    FVector destPos;
+    if (this->_secondsSinceLastFell < 2.0f ||
+        FVector::Dist(this->GetActorLocation(), this->_lastSafePosition) > 1000.0f)
     {
-        CurrentLocation = this->GetRootComponent()->GetComponentLocation();
-    }
+        UE_LOG(LogActor, Warning, TEXT("ADBDPlayer: Actor falling out of world: trying to find collision"));
 
-    float DistanceToSafePos = FVector::Dist(CurrentLocation, this->_lastSafePosition);
-
-    if (this->_secondsSinceLastFell < 2.0f || DistanceToSafePos > 1000.0f)
-    {
-
-        FVector NearbyGround;
-        if (this->GetNearbyGroundLocation(NearbyGround) == true)
+        FVector nearbyGroundLocation;
+        if (this->GetNearbyGroundLocation(nearbyGroundLocation) == true)
         {
-            TargetLocation = NearbyGround;
-            TargetLocation.Z += 300.0f;
+            destPos = nearbyGroundLocation;
+            destPos.Z += 300.0f;
         }
         else
         {
-            TargetLocation = this->_spawnPosition;
+            destPos = this->_spawnPosition;
         }
     }
     else
     {
-        TargetLocation = this->_lastSafePosition;
+        UE_LOG(LogActor, Warning, TEXT("ADBDPlayer: Actor falling out of world: Using lastSafePosition"));
+        destPos = this->_lastSafePosition;
     }
 
+    FRotator destRot = FRotator::ZeroRotator;
     this->_secondsSinceLastFell = 0.0f;
-
-    this->TeleportTo(TargetLocation, FRotator::ZeroRotator, false, false);
+    this->TeleportTo(destPos, destRot, false, false);
 }
-bool ADBDPlayer::GetNearbyGroundLocation(FVector& GroundLocation)
+
+// starts at line 5231
+bool ADBDPlayer::GetNearbyGroundLocation(FVector& groundLocation)
 {
-    UWorld* World = this->GetWorld();
-    if (!World)
+    if (this->GetWorld() != nullptr)
     {
-        return false;
-    }
+        bool foundHit = false;
+        FHitResult hitResult;
+        FCollisionQueryParams collisionParams;
+        int32 attempts = 0;
+        FCollisionResponseParams responseParams;
 
-    FCollisionQueryParams QueryParams;
-    QueryParams.bTraceComplex = false;
-    QueryParams.bFindInitialOverlaps = true;
-    QueryParams.IgnoreMask = 0x100;
-
-    FCollisionResponseContainer ResponseParams;
-    ResponseParams.SetAllChannels(ECR_Block);
-
-    FHitResult OutHit;
-    OutHit.Time = 1.0f;
-
-    for (int32 i = 0; i < 10; i++)
-    {
-        float Radius = (float)(i + 1) * 100.0f;
-
-        float RandomX = (FMath::Rand() / (float)RAND_MAX) * Radius;
-        float RandomY = (FMath::Rand() / (float)RAND_MAX) * Radius;
-
-        FVector ActorLoc = this->GetRootComponent()->GetComponentLocation();
-        float TargetX = ActorLoc.X + RandomX;
-        float TargetY = ActorLoc.Y + RandomY;
-
-        FVector TraceStart(TargetX, TargetY, -300.0f);
-        FVector TraceEnd(TargetX, TargetY, 300.0f);
-
-        if (World->LineTraceSingleByChannel(OutHit, TraceStart, TraceEnd, (ECollisionChannel)31, QueryParams, ResponseParams))
+        while (attempts < 10)
         {
-            GroundLocation = OutHit.Location;
-            return true;
-        }
-    }
+            attempts++;
+            int32 randX = FMath::Rand();
+            int32 randY = FMath::Rand();
+            FVector rayEnd = FVector(
+                this->GetActorLocation().X + ((float)randX / (float)RAND_MAX) * ((attempts + 1) * 100.0f),
+                this->GetActorLocation().Y + ((float)randY / (float)RAND_MAX) * ((attempts + 1) * 100.0f),
+                300.0f);
+            FVector rayStart = FVector(
+                this->GetActorLocation().X + ((float)randX / (float)RAND_MAX) * ((attempts + 1) * 100.0f),
+                this->GetActorLocation().Y + ((float)randY / (float)RAND_MAX) * ((attempts + 1) * 100.0f),
+                -300.0f);
 
+            foundHit = this->GetWorld()->LineTraceSingleByChannel(hitResult, rayStart, rayEnd, ECollisionChannel::ECC_GameTraceChannel18, collisionParams, responseParams);
+            if (foundHit == true)
+            {
+                break;
+            }
+        }
+
+        if (foundHit == true)
+        {
+            groundLocation = hitResult.Location;
+        }
+        return foundHit;
+    }
     return false;
 }
+
+// starts at line 5264
 void ADBDPlayer::SaveLastValidLocation(float DeltaSeconds)
 {
     this->_secondsSinceLastSave += DeltaSeconds;
@@ -6078,79 +5274,70 @@ void ADBDPlayer::SaveLastValidLocation(float DeltaSeconds)
             if (this->_secondsSinceLastFell > 2.0f)
             {
                 this->_lastSafePosition = this->_previousPosition;
-
                 this->_secondsSinceLastSave = 0.0f;
             }
         }
     }
 }
+
+// starts at line 5285
 void ADBDPlayer::Authority_UpdateBlinded(float deltaTime)
 {
-    if (this->Role == ROLE_Authority)
+    if (this->Role != ROLE_Authority)
     {
-        if (this->_blindnessRemainingTime > 0.0f)
-        {
-            this->_blindnessRemainingTime = FMath::Max(this->_blindnessRemainingTime - deltaTime, 0.0f);
+        return;
+    }
 
-            if (this->BlindingChargeableComponent != nullptr)
-            {
-                this->BlindingChargeableComponent->AddCharge(0.0f, nullptr);
-            }
+    if (this->_blindnessRemainingTime <= 0.0f)
+    {
+        return;
+    }
 
-            bool isStillBlinded = (this->_blindnessRemainingTime > 0.0f);
+    this->_blindnessRemainingTime = FMath::Max(this->_blindnessRemainingTime - deltaTime, 0.0f);
+    this->BlindingChargeableComponent->AddCharge(0.0f, nullptr);
 
-            if (IsValid(this->_playerData) == true)
-            {
-                this->_playerData->Blinded = isStillBlinded;
-            }
+    bool blinded = this->_blindnessRemainingTime > 0.0f;
+    if (IsValid(this->_playerData) == true)
+    {
+        this->_playerData->Blinded = blinded;
+    }
 
-            if (isStillBlinded == false)
-            {
-                this->_maxBlindnessDuration = 0.0f;
-            }
-        }
+    if (blinded == false)
+    {
+        this->_maxBlindnessDuration = 0.0f;
     }
 }
+
+// starts at line 5309
 void ADBDPlayer::Authority_Blinded(EBlindType blindType, float coolDown, AActor* effector)
 {
     if (this->Role == ROLE_Authority)
     {
         this->_blindnessRemainingTime = coolDown;
-
         this->_recentlyBlindedTimer.Reset(this->_recentlyBlindedCooldown);
-
-        if (this->BlindingChargeableComponent != nullptr)
-        {
-            this->BlindingChargeableComponent->SetComplete(effector);
-        }
+        this->BlindingChargeableComponent->SetComplete(effector);
     }
 }
+
+// starts at line 5320
 bool ADBDPlayer::Authority_AddBlindCharge(float charge, float blindnessDuration, AActor* effector)
 {
     if (this->Role == ROLE_Authority)
     {
         if (IsValid(this->BlindingChargeableComponent) == true)
         {
-            bool isCurrentlyBlinded = (this->_blindnessRemainingTime > 0.0f);
-
-            float actualCharge = MAX_flt;
-
-            if (charge < MAX_flt)
+            bool blinded = this->_blindnessRemainingTime > 0.0f;
+            float modifiedCharge = 3.4e38f;
+            if (charge < 3.4e38f)
             {
-                actualCharge = this->GetBlindnessSusceptability() * charge;
+                modifiedCharge = this->GetBlindnessSusceptability() * charge;
             }
 
-            this->BlindingChargeableComponent->AddCharge(actualCharge, effector);
+            this->BlindingChargeableComponent->AddCharge(modifiedCharge, effector);
+            float effectiveBlindnessDuration = (this->GetPerkManager()->GetPerkModifier(EGameplayModifierType::VE_ModifyBlindnessDuration, EGameplayModifierSource::VE_All) + 1.0f) * blindnessDuration;
+            this->_maxBlindnessDuration = FMath::Max(effectiveBlindnessDuration, this->_maxBlindnessDuration);
 
-            UPerkManager* perkManager = this->GetPerkManager();
-
-            float modifier = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyBlindnessDuration, EGameplayModifierSource::VE_All);
-
-            float calculatedDuration = (modifier + 1.0f) * blindnessDuration;
-
-            this->_maxBlindnessDuration = FMath::Max(calculatedDuration, this->_maxBlindnessDuration);
-
-            if (isCurrentlyBlinded == false)
+            if (blinded == false)
             {
                 if (this->BlindingChargeableComponent->GetPercentComplete() >= 1.0f)
                 {
@@ -6160,14 +5347,15 @@ bool ADBDPlayer::Authority_AddBlindCharge(float charge, float blindnessDuration,
             }
         }
     }
-
     return false;
 }
+
+// starts at line 5350
 void ADBDPlayer::Authority_StartBlindCharge(AActor* effector, UFlashLightComponent* flashlight)
 {
     if (this->Role == ROLE_Authority)
     {
-        if (IsValid(effector) == true)
+        if (IsValid(effector) == true && effector->IsActorBeingDestroyed() == false && IsValid(effector) == true)
         {
             if (IsValid(flashlight) == true)
             {
@@ -6176,97 +5364,106 @@ void ADBDPlayer::Authority_StartBlindCharge(AActor* effector, UFlashLightCompone
         }
     }
 }
+
+// starts at line 5361
 void ADBDPlayer::Authority_StopBlindCharge(AActor* effector)
 {
     if (this->Role == ROLE_Authority)
     {
-        if (IsValid(effector) == true)
+        if (IsValid(effector) == true && effector->IsActorBeingDestroyed() == false && IsValid(effector) == true)
         {
             this->_blindingEffectors.Remove(effector);
         }
     }
 }
+
+// starts at line 5372
 float ADBDPlayer::GetPercentBlinded() const
 {
     return this->BlindingChargeableComponent->GetPercentComplete();
 }
+
+// starts at line 5377
 bool ADBDPlayer::IsBlinded() const
 {
-    if (this->_blindnessRemainingTime > 0.0f)
-    {
-        return true;
-    }
+    return this->_blindnessRemainingTime > 0.0f;
+}
 
-    return false;
-}
-bool ADBDPlayer::WasRecentlyBlinded()
+// starts at line 5382
+bool ADBDPlayer::WasRecentlyBlinded() const
 {
-  return this->_blindnessRemainingTime > 0.0 || !this->_recentlyBlindedTimer->IsDone();
+    return this->_blindnessRemainingTime > 0.0f || this->_recentlyBlindedTimer.IsDone() == false;
 }
+
+// starts at line 5387
 float ADBDPlayer::GetBlindnessSusceptability() const
 {
-    UPerkManager* PerkMgr = this->GetPerkManager();
-
-    if (PerkMgr != nullptr)
+    UPerkManager* perkManager = static_cast<const IPerkManagerOwnerInterface*>(this)->GetPerkManager();
+    float result = 1.0f;
+    if (IsValid(perkManager) == true)
     {
-        if (PerkMgr->IsValidLowLevel() == true)
-        {
-
-            float Modifier = PerkMgr->GetPerkModifier(EGameplayModifierType::VE_ModifyBlindnessSusceptability, EGameplayModifierSource::VE_All);
-
-            return Modifier + 1.0f;
-        }
+        result = perkManager->GetPerkModifier(EGameplayModifierType::VE_ModifyBlindnessSusceptability, EGameplayModifierSource::VE_All) + 1.0f;
     }
-
-    return 1.0f;
+    return result;
 }
+
+// starts at line 5410
 void ADBDPlayer::Broadcast_LockOnTarget(ADBDPlayer* target)
 {
     if (this->IsLocallyControlled() == true)
     {
         this->_lockOnTarget = target;
-
         this->OnLockOnTarget(target);
-
-        this->Broadcast_LockOnTarget_Server(target);
+        this->Broadcast_LockOnTarget_Server(target); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
-void ADBDPlayer::Broadcast_LockOnTarget_Server_Implementation(ADBDPlayer *target)
+
+// starts at line 5418
+void ADBDPlayer::Broadcast_LockOnTarget_Server_Implementation(ADBDPlayer* target)
 {
     this->Broadcast_LockOnTarget_Multicast(target);
 }
+
+// starts at line 5426
 void ADBDPlayer::Broadcast_LockOnTarget_Multicast_Implementation(ADBDPlayer* target)
 {
     if (this->IsLocallyControlled() == false)
     {
         this->_lockOnTarget = target;
-
         this->OnLockOnTarget(target);
     }
 }
+
+// starts at line 5442
 void ADBDPlayer::Multicast_LockOnTarget_Implementation(ADBDPlayer* target)
 {
     this->_lockOnTarget = target;
-
     this->OnLockOnTarget(target);
 }
-AActor* ADBDPlayer::GetLockOnTarget() const
+
+// starts at line 5450
+ADBDPlayer* ADBDPlayer::GetLockOnTarget() const
 {
     return this->_lockOnTarget.Get();
 }
+
+// starts at line 5456
 void ADBDPlayer::Broadcast_DamageTarget(ADBDPlayer* target, EAttackType attackType)
 {
     if (this->IsLocallyControlled() == true)
     {
         this->Receive_DamageTarget(target, attackType);
-
-        this->Broadcast_DamageTarget_Server(target, attackType);
+        this->Broadcast_DamageTarget_Server(target, attackType); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
-void ADBDPlayer::Broadcast_DamageTarget_Server_Implementation(ADBDPlayer *target, EAttackType attackType)
+
+// starts at line 5464
+void ADBDPlayer::Broadcast_DamageTarget_Server_Implementation(ADBDPlayer* target, EAttackType attackType)
 {
     this->Broadcast_DamageTarget_Multicast(target, attackType);
 }
+
+// starts at line 5472
 void ADBDPlayer::Broadcast_DamageTarget_Multicast_Implementation(ADBDPlayer* target, EAttackType attackType)
 {
     if (this->IsLocallyControlled() == false)
@@ -6274,40 +5471,50 @@ void ADBDPlayer::Broadcast_DamageTarget_Multicast_Implementation(ADBDPlayer* tar
         this->Receive_DamageTarget(target, attackType);
     }
 }
-void ADBDPlayer::Receive_DamageTarget(ADBDPlayer* Target, EAttackType AttackType)
+
+// starts at line 5483
+void ADBDPlayer::Receive_DamageTarget(ADBDPlayer* target, EAttackType attackType)
 {
-    this->_damageTarget = Target;
+    this->_damageTarget = target;
 
     UCustomizedSkeletalMesh* CustomizedSkeletalMesh = Cast<UCustomizedSkeletalMesh>(this->GetComponentByClass(UCustomizedSkeletalMesh::StaticClass()));
-
-    if (CustomizedSkeletalMesh != nullptr)
+    if (IsValid(CustomizedSkeletalMesh) == true)
     {
         CustomizedSkeletalMesh->OnAttackEnd();
     }
 
-    this->OnAttackEvent.ExecuteIfBound(Target, AttackType);
+    this->OnAttackEvent.ExecuteIfBound(target, attackType);
 }
+
+// starts at line 5494
 void ADBDPlayer::Multicast_DamageTarget_Implementation(ADBDPlayer* target, EAttackType attackType)
 {
     this->Receive_DamageTarget(target, attackType);
 }
-AActor* ADBDPlayer::GetDamageTarget() const
+
+// starts at line 5503
+ADBDPlayer* ADBDPlayer::GetDamageTarget() const
 {
     return this->_damageTarget.Get();
 }
+
+// starts at line 5509
 void ADBDPlayer::Broadcast_AttackSubstate(EAttackSubstate attackSubstate)
 {
     if (this->IsLocallyControlled() == true)
     {
         this->_nextAttackSubstate = attackSubstate;
-
-        this->Broadcast_AttackSubstate_Server(attackSubstate);
+        this->Broadcast_AttackSubstate_Server(attackSubstate); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
+
+// starts at line 5517
 void ADBDPlayer::Broadcast_AttackSubstate_Server_Implementation(EAttackSubstate attackSubstate)
 {
     this->Broadcast_AttackSubstate_Multicast(attackSubstate);
 }
+
+// starts at line 5525
 void ADBDPlayer::Broadcast_AttackSubstate_Multicast_Implementation(EAttackSubstate attackSubstate)
 {
     if (this->IsLocallyControlled() == false)
@@ -6315,23 +5522,30 @@ void ADBDPlayer::Broadcast_AttackSubstate_Multicast_Implementation(EAttackSubsta
         this->_nextAttackSubstate = attackSubstate;
     }
 }
+
+// starts at line 5540
 void ADBDPlayer::Multicast_AttackSubstate_Implementation(EAttackSubstate attackSubstate)
 {
     this->_nextAttackSubstate = attackSubstate;
 }
+
+// starts at line 5550
 void ADBDPlayer::Broadcast_PlayMontage(FAnimationMontageDescriptor animMontageID, float playRate)
 {
     if (this->IsLocallyControlled() == true)
     {
         this->PlayMontage(animMontageID, playRate, false);
-
-        this->Broadcast_PlayMontage_Server(animMontageID, playRate);
+        this->Broadcast_PlayMontage_Server(animMontageID, playRate); /* UNREAL AUTO GENERATED FUNCTION */
     }
 }
+
+// starts at line 5558
 void ADBDPlayer::Broadcast_PlayMontage_Server_Implementation(FAnimationMontageDescriptor animMontageID, float playRate)
 {
     this->Broadcast_PlayMontage_Multicast(animMontageID, playRate);
 }
+
+// starts at line 5566
 void ADBDPlayer::Broadcast_PlayMontage_Multicast_Implementation(FAnimationMontageDescriptor animMontageID, float playRate)
 {
     if (this->IsLocallyControlled() == false)
@@ -6339,74 +5553,65 @@ void ADBDPlayer::Broadcast_PlayMontage_Multicast_Implementation(FAnimationMontag
         this->PlayMontage(animMontageID, playRate, false);
     }
 }
+
+// starts at line 5573
 bool ADBDPlayer::Broadcast_PlayMontage_Multicast_Validate(FAnimationMontageDescriptor animMontageID, float playRate)
 {
     return true;
 }
+
+// starts at line 5581
 void ADBDPlayer::Multicast_PlayMontage_Implementation(FAnimationMontageDescriptor animMontageID, float playRate)
 {
-
     this->PlayMontage(animMontageID, playRate, false);
 }
+
+// starts at line 5591
 void ADBDPlayer::Multicast_AttackBegin_Implementation(EAttackType attackType)
 {
-    UCustomizedSkeletalMesh* CustomizedMesh = this->GetComponentByClass<UCustomizedSkeletalMesh>();
-
-    if (CustomizedMesh != nullptr)
+    UCustomizedSkeletalMesh* CustomizedMesh = Cast<UCustomizedSkeletalMesh>(this->GetComponentByClass(UCustomizedSkeletalMesh::StaticClass()));
+    if (IsValid(CustomizedMesh) == true)
     {
-        if (!CustomizedMesh->IsPendingKill())
-        {
-            CustomizedMesh->OnAttackBegin();
-        }
+        CustomizedMesh->OnAttackBegin();
     }
 }
+
+// starts at line 5604
 FVector ADBDPlayer::GetManualMoveInput() const
 {
     FVector result = FVector::ZeroVector;
 
-    PollableEvent<FVector>* movementInputObject = this->MovementInputEvent.Get();
-
-    if (movementInputObject != nullptr)
+    for (int32 i = 0; i < this->MovementInputEvent->_events.Num(); ++i)
     {
-
-        int32 eventCount = movementInputObject->_events.Num();
-
-        if (eventCount > 0)
-        {
-            for (int32 i = 0; i < eventCount; i = i + 1)
-            {
-                FVector currentInput = movementInputObject->_events[i];
-                result += currentInput;
-            }
-        }
+        result += this->MovementInputEvent->_events[i];
     }
 
     return result;
 }
+
+// starts at line 5622
 bool ADBDPlayer::Local_IsLoadoutItemLoaded() const
 {
     if (this->IsLocallyControlled())
     {
         if (this->IsAnyEditorWorld())
         {
-            if (GameFlow->Verbosity >= ELogVerbosity::Log)
+            if (GameFlow.Verbosity >= 5)
             {
                 UE_LOG(GameFlow, Log, TEXT("Loadout Item Is Loaded because we are in editor (we do not wait for real)."));
             }
             return true;
         }
 
-        const FPlayerPersistentData* PersistentData = this->Local_GetPlayerPersistentData();
+        const FPlayerPersistentData* persistentData = this->Local_GetPlayerPersistentData();
 
-        if (PersistentData != nullptr)
+        if (persistentData != nullptr)
         {
-            FName LoadoutItemID = PersistentData->CurrentLoadout.Item;
-
-            if (LoadoutItemID == LoadoutSlotDefaultValue::LOCKED ||
-                LoadoutItemID == LoadoutSlotDefaultValue::EMPTY ||
-                LoadoutItemID == NAME_None)
+            if (persistentData->CurrentLoadout.Item == LoadoutSlotDefaultValue::LOCKED ||
+                persistentData->CurrentLoadout.Item == LoadoutSlotDefaultValue::EMPTY ||
+                persistentData->CurrentLoadout.Item == NAME_None)
             {
-                if (GameFlow->Verbosity >= ELogVerbosity::Log)
+                if (GameFlow.Verbosity >= 5)
                 {
                     UE_LOG(GameFlow, Log, TEXT("Loadout Item Is Loaded because there is no loadout item."));
                 }
@@ -6415,7 +5620,7 @@ bool ADBDPlayer::Local_IsLoadoutItemLoaded() const
 
             if (this->Inventory.Num() > 0 && this->Inventory[0] != nullptr)
             {
-                if (GameFlow->Verbosity >= ELogVerbosity::Log)
+                if (GameFlow.Verbosity >= 5)
                 {
                     UE_LOG(GameFlow, Log, TEXT("Loadout Item Is Loaded because the item has been created."));
                 }
@@ -6424,7 +5629,7 @@ bool ADBDPlayer::Local_IsLoadoutItemLoaded() const
         }
         else
         {
-            if (GameFlow->Verbosity >= ELogVerbosity::Log)
+            if (GameFlow.Verbosity >= 5)
             {
                 UE_LOG(GameFlow, Log, TEXT("Loadout Item has not yet been loaded because the persistent data is null."));
             }
@@ -6433,54 +5638,54 @@ bool ADBDPlayer::Local_IsLoadoutItemLoaded() const
 
     return false;
 }
+
+// starts at line 5657
 bool ADBDPlayer::IsBeingInterrupted() const
 {
     return this->_isBeingInterrupted;
 }
+
+// starts at line 5662
 void ADBDPlayer::SetIsBeingInterrupted(bool value)
 {
-    if (this->_isBeingInterrupted != value)
+    if (this->_isBeingInterrupted == value)
     {
-        this->_isBeingInterrupted = value;
+        return;
+    }
 
-        if (value != false)
-        {
-            this->OnInterruptedStart();
-        }
+    this->_isBeingInterrupted = value;
+
+    if (value != false)
+    {
+        this->OnInterruptedStart();
     }
 }
+
+// starts at line 5674
 FString ADBDPlayer::GetNameDebugString() const
 {
     FString Result = this->GetName();
 
-    APlayerState* State = this->GetPlayerState();
-
-    if (IsValid(State))
+    if (IsValid(this->PlayerState) == true && this->PlayerState->IsActorBeingDestroyed() == false && IsValid(this->PlayerState) == true)
     {
         Result += TEXT(" - ");
-
-        Result += State->GetPlayerName();
+        Result += this->PlayerState->PlayerName;
     }
 
     return Result;
 }
+
+// starts at line 5685
 FString ADBDPlayer::GetMachineTypeString() const
 {
     FString Result = (this->Role == ROLE_Authority) ? TEXT("SERVER") : TEXT("CLIENT");
-
     Result += TEXT(" ");
-
-    if (this->IsLocallyControlled())
-    {
-        Result += TEXT("MASTER");
-    }
-    else
-    {
-        Result += TEXT("SLAVE");
-    }
+    Result += (this->IsLocallyControlled() == true) ? TEXT("MASTER") : TEXT("SLAVE");
 
     return Result;
 }
+
+// starts at line 5708
 void ADBDPlayer::DBDAddControllerPitchInput(float Val, bool constant)
 {
     if (Val == 0.0f)
@@ -6488,26 +5693,14 @@ void ADBDPlayer::DBDAddControllerPitchInput(float Val, bool constant)
         return;
     }
 
-    if (this->Controller == nullptr)
+    if (this->Controller != nullptr && this->Controller->IsPlayerController() == true && this->Controller->IsLocalController() == true)
     {
-        return;
-    }
-
-    if (this->Controller->bIsPlayerController == false)
-    {
-        return;
-    }
-
-    if (this->Controller->IsLocalController())
-    {
-        ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(this->Controller);
-
-        if (DBDController)
-        {
-            DBDController->DBDAddPitchInput(Val, constant);
-        }
+        ADBDPlayerController* PC = SafeCast<ADBDPlayerController>(this->Controller);
+        PC->DBDAddPitchInput(Val, constant);
     }
 }
+
+// starts at line 5717
 void ADBDPlayer::DBDAddControllerYawInput(float Val, bool constant)
 {
     if (Val == 0.0f)
@@ -6515,54 +5708,41 @@ void ADBDPlayer::DBDAddControllerYawInput(float Val, bool constant)
         return;
     }
 
-    if (this->Controller == nullptr)
+    if (this->Controller != nullptr && this->Controller->IsPlayerController() == true && this->Controller->IsLocalController() == true)
     {
-        return;
-    }
-
-    if (this->Controller->bIsPlayerController == false)
-    {
-        return;
-    }
-
-    if (this->Controller->IsLocalController())
-    {
-        ADBDPlayerController* DBDController = Cast<ADBDPlayerController>(this->Controller);
-
-        if (DBDController)
-        {
-            DBDController->DBDAddYawInput(Val, constant);
-        }
+        ADBDPlayerController* PC = SafeCast<ADBDPlayerController>(this->Controller);
+        PC->DBDAddYawInput(Val, constant);
     }
 }
+
+// starts at line 5726
 void ADBDPlayer::Server_SetMaxWalkSpeed_Implementation(float maxWalkSpeed)
 {
     this->Multicast_SetMaxWalkSpeed(maxWalkSpeed);
 }
+
+// starts at line 5736
 void ADBDPlayer::Multicast_SetMaxWalkSpeed_Implementation(float maxWalkSpeed)
 {
-    if (this->CharacterMovement != nullptr)
-    {
-        this->CharacterMovement->MaxWalkSpeed = maxWalkSpeed;
-    }
+    this->CharacterMovement->MaxWalkSpeed = maxWalkSpeed;
 }
+
+// starts at line 5746
 void ADBDPlayer::StartStateMachine(bool isDriver)
 {
     this->_SM->SetDrivingStateMachine(isDriver);
-
     this->_SM->Start();
-
-    if (this->CharacterMovement != nullptr)
-    {
-        this->CharacterMovement->PrimaryComponentTick.AddPrerequisite(this->_SM, this->_SM->PrimaryComponentTick);
-    }
-
+    this->CharacterMovement->PrimaryComponentTick.AddPrerequisite(this->_SM, this->_SM->PrimaryComponentTick);
     this->_smLaunched = true;
 }
-void ADBDPlayer::Server_OnInsaneSkillCheck_Implementation(ADBDPlayer *interruptee)
+
+// starts at line 5759
+void ADBDPlayer::Server_OnInsaneSkillCheck_Implementation()
 {
-    this->Multicast_OnInsaneSkillCheck(interruptee);
+    this->Multicast_OnInsaneSkillCheck();
 }
+
+// starts at line 5769
 void ADBDPlayer::Multicast_OnInsaneSkillCheck_Implementation()
 {
     this->OnInsaneSkillCheck();
